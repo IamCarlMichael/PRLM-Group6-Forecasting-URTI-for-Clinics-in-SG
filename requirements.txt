@@ -1,0 +1,10 @@
+pandas
+numpy
+seaborn
+matplotlib
+scikit-learn==1.2.2
+catboost
+xgboost
+dill
+Flask
+-e .
