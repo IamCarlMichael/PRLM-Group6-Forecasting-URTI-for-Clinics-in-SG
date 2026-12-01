@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>URTI Forecasting Pipeline Architecture</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --border: #334155;
+      --trigger: #1e3a8a;
+      --trigger-border: #60a5fa;
+      --script: #4c1d95;
+      --script-border: #c084fc;
+      --data: #155e75;
+      --data-border: #22d3ee;
+      --decision: #9a3412;
+      --decision-border: #fb923c;
+      --model: #14532d;
+      --model-border: #4ade80;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 24px 16px 40px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.4rem;
+      font-weight: 600;
+    }
+    .subtitle {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+      margin-bottom: 16px;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      border: 1px solid transparent;
+    }
+    .swatch.trigger { background: var(--trigger); border-color: var(--trigger-border); }
+    .swatch.script { background: var(--script); border-color: var(--script-border); }
+    .swatch.data { background: var(--data); border-color: var(--data-border); }
+    .swatch.decision { background: var(--decision); border-color: var(--decision-border); }
+    .swatch.model { background: var(--model); border-color: var(--model-border); }
+    #stage {
+      width: 100%;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      overflow: auto;
+    }
+    #stage svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-width: 720px;
+    }
+    .node-title { fill: var(--text); font-weight: 500; }
+    .edge-label { fill: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>URTI forecasting pipeline</h1>
+    <p class="subtitle">Ingest to prediction architecture</p>
+    <div class="legend">
+      <span class="legend-item"><span class="swatch trigger"></span>Trigger</span>
+      <span class="legend-item"><span class="swatch script"></span>Script</span>
+      <span class="legend-item"><span class="swatch data"></span>Data</span>
+      <span class="legend-item"><span class="swatch decision"></span>Decision</span>
+      <span class="legend-item"><span class="swatch model"></span>Model</span>
+    </div>
+    <div id="stage" aria-label="URTI forecasting architecture diagram"></div>
+  </div>
+  <script>
+  (function () {
+    const stage = document.getElementById("stage");
+    const NS = "http://www.w3.org/2000/svg";
+
+    function el(name, attrs, text) {
+      const node = document.createElementNS(NS, name);
+      if (attrs) Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+      if (text != null) node.textContent = text;
+      return node;
+    }
+
+    function wrapLines(text, maxChars) {
+      const words = String(text).split(/\s+/);
+      const lines = [];
+      let current = "";
+      words.forEach(function (word) {
+        const next = current ? current + " " + word : word;
+        if (next.length > maxChars && current) {
+          lines.push(current);
+          current = word;
+        } else current = next;
+      });
+      if (current) lines.push(current);
+      return lines.slice(0, 3);
+    }
+
+    function estimateNodeWidth(lines, minW, maxW) {
+      const longest = lines.reduce(function (m, line) { return Math.max(m, line.length); }, 0);
+      return Math.max(minW, Math.min(maxW, longest * 7.2 + 28));
+    }
+
+    function categoryFill(kind) {
+      return ({
+        trigger: "#1e3a8a",
+        script: "#4c1d95",
+        data: "#155e75",
+        decision: "#9a3412",
+        model: "#14532d"
+      })[kind] || "#1f2937";
+    }
+
+    function categoryStroke(kind) {
+      return ({
+        trigger: "#60a5fa",
+        script: "#c084fc",
+        data: "#22d3ee",
+        decision: "#fb923c",
+        model: "#4ade80"
+      })[kind] || "#94a3b8";
+    }
+
+    function draw() {
+      const width = Math.max(900, Math.floor(stage.clientWidth || 980));
+      const padX = 16, padY = 16, rowGap = 58, colGap = 14;
+      const maxChars = 24, minNodeW = 130, maxNodeW = 210, nodeH = 54, fontSize = 11;
+
+      const rows = [
+        [
+          { id: "t_env", kind: "trigger", label: "Trigger environmental update" },
+          { id: "t_urti", kind: "trigger", label: "Enter weekly URTI attendance" }
+        ],
+        [
+          { id: "s_aq", kind: "script", label: "incremental_weather_air_quality.py PM2.5 PSI hourly" },
+          { id: "s_wx", kind: "script", label: "incremental_weather_air_quality.py five weather sets" },
+          { id: "s_urti", kind: "script", label: "urti_weekly_store.py validate and save" }
+        ],
+        [
+          { id: "d_aq_h", kind: "data", label: "raw/air-quality hourly PM2.5 PSI CSVs" },
+          { id: "d_miss", kind: "data", label: "raw/missing_data.csv" },
+          { id: "d_wx", kind: "data", label: "raw/weather five daily CSVs" },
+          { id: "d_urti", kind: "data", label: "raw/urti-attendance/urti_weekly.csv" }
+        ],
+        [
+          { id: "s_agg", kind: "script", label: "aggregate_air_quality_daily.py mean min max" },
+          { id: "d_hol", kind: "data", label: "raw/public-holidays SingaporePublicHolidays.csv" }
+        ],
+        [
+          { id: "d_aq_d", kind: "data", label: "raw/air-quality daily PM2.5 PSI CSVs" },
+          { id: "s_master", kind: "script", label: "create_weekly_master_from_raw.py" },
+          { id: "s_prep", kind: "script", label: "prepare_weekly_forecast_input.py" }
+        ],
+        [
+          { id: "d_master", kind: "data", label: "processed-master-weekly/weekly_master_features.csv" },
+          { id: "dec", kind: "decision", label: "Required inputs available?" },
+          { id: "miss_rpt", kind: "data", label: "Report missing dates and fields" }
+        ],
+        [
+          { id: "d_forecast", kind: "data", label: "forecast-inputs/forecast_input_THURSDAY.csv" }
+        ],
+        [
+          { id: "m_run", kind: "model", label: "Run trained model" }
+        ],
+        [
+          { id: "m_dash", kind: "model", label: "Save prediction and update dashboard" }
+        ]
+      ];
+
+      const edges = [
+        ["t_env", "s_aq"], ["t_env", "s_wx"], ["t_urti", "s_urti"],
+        ["s_aq", "d_aq_h"], ["s_wx", "d_miss"], ["s_wx", "d_wx"], ["s_urti", "d_urti"],
+        ["d_aq_h", "s_agg"], ["s_agg", "d_aq_d"],
+        ["d_aq_d", "s_master"], ["d_wx", "s_master"], ["d_urti", "s_master"], ["d_hol", "s_master"],
+        ["d_aq_d", "s_prep"], ["d_wx", "s_prep"], ["d_urti", "s_prep"], ["d_hol", "s_prep"],
+        ["s_master", "d_master"], ["s_prep", "dec"],
+        ["dec", "d_forecast", "yes"], ["dec", "miss_rpt", "no"],
+        ["d_forecast", "m_run"], ["m_run", "m_dash"]
+      ];
+
+      const prepared = rows.map(function (row) {
+        return row.map(function (item) {
+          const lines = wrapLines(item.label, maxChars);
+          return {
+            id: item.id,
+            kind: item.kind,
+            lines: lines,
+            w: estimateNodeWidth(lines, minNodeW, maxNodeW),
+            h: item.kind === "decision" ? 60 : nodeH
+          };
+        });
+      });
+
+      const layout = {};
+      let y = padY;
+      prepared.forEach(function (row) {
+        const totalW = row.reduce(function (sum, n) { return sum + n.w; }, 0) + colGap * (row.length - 1);
+        let x = Math.max(padX, (width - totalW) / 2);
+        const maxH = row.reduce(function (m, n) { return Math.max(m, n.h); }, 0);
+        row.forEach(function (node) {
+          layout[node.id] = {
+            x: x, y: y, w: node.w, h: node.h,
+            cx: x + node.w / 2, cy: y + node.h / 2,
+            kind: node.kind, lines: node.lines
+          };
+          x += node.w + colGap;
+        });
+        y += maxH + rowGap;
+      });
+
+      const height = y - rowGap + padY;
+      stage.innerHTML = "";
+      const svg = el("svg", {
+        viewBox: "0 0 " + width + " " + height,
+        role: "img",
+        "aria-label": "URTI forecasting pipeline architecture"
+      });
+
+      const defs = el("defs");
+      const marker = el("marker", {
+        id: "urti-arrow", viewBox: "0 0 10 10", refX: "9", refY: "5",
+        markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse"
+      });
+      marker.appendChild(el("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: "#94a3b8" }));
+      defs.appendChild(marker);
+      svg.appendChild(defs);
+
+      function edgePoint(box, towardX, towardY) {
+        const dx = towardX - box.cx, dy = towardY - box.cy;
+        if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: box.cx, y: box.y + box.h };
+        if (box.kind === "decision") {
+          const scale = 1 / (Math.abs(dx) / (box.w / 2) + Math.abs(dy) / (box.h / 2));
+          return { x: box.cx + dx * scale, y: box.cy + dy * scale };
+        }
+        const s = Math.min(
+          dx === 0 ? Infinity : (box.w / 2) / Math.abs(dx),
+          dy === 0 ? Infinity : (box.h / 2) / Math.abs(dy)
+        );
+        return { x: box.cx + dx * s, y: box.cy + dy * s };
+      }
+
+      edges.forEach(function (edge) {
+        const a = layout[edge[0]], b = layout[edge[1]], label = edge[2];
+        if (!a || !b) return;
+        const start = edgePoint(a, b.cx, b.cy);
+        const end = edgePoint(b, a.cx, a.cy);
+        const midY = (start.y + end.y) / 2;
+        svg.appendChild(el("path", {
+          d: "M " + start.x + " " + start.y + " L " + start.x + " " + midY + " L " + end.x + " " + midY + " L " + end.x + " " + end.y,
+          fill: "none", stroke: "#94a3b8", "stroke-width": "1.2", "marker-end": "url(#urti-arrow)"
+        }));
+        if (label) {
+          svg.appendChild(el("text", {
+            x: String((start.x + end.x) / 2 + (label === "no" ? 12 : -12)),
+            y: String(midY - 4),
+            "text-anchor": "middle",
+            class: "edge-label",
+            "font-size": String(fontSize)
+          }, label));
+        }
+      });
+
+      Object.keys(layout).forEach(function (id) {
+        const n = layout[id];
+        const g = el("g");
+        if (n.kind === "decision") {
+          g.appendChild(el("polygon", {
+            points: [n.cx + "," + n.y, (n.x + n.w) + "," + n.cy, n.cx + "," + (n.y + n.h), n.x + "," + n.cy].join(" "),
+            fill: categoryFill(n.kind), stroke: categoryStroke(n.kind), "stroke-width": "1.5"
+          }));
+        } else {
+          g.appendChild(el("rect", {
+            x: String(n.x), y: String(n.y), width: String(n.w), height: String(n.h),
+            rx: "10", ry: "10",
+            fill: categoryFill(n.kind), stroke: categoryStroke(n.kind), "stroke-width": "1.5"
+          }));
+        }
+        const lineHeight = fontSize + 2;
+        const startY = n.cy - ((n.lines.length - 1) * lineHeight) / 2 + 3;
+        n.lines.forEach(function (line, i) {
+          g.appendChild(el("text", {
+            x: String(n.cx), y: String(startY + i * lineHeight),
+            "text-anchor": "middle", class: "node-title", "font-size": String(fontSize)
+          }, line));
+        });
+        svg.appendChild(g);
+      });
+
+      stage.appendChild(svg);
+    }
+
+    draw();
+    window.addEventListener("resize", draw);
+  })();
+  </script>
+</body>
+</html>

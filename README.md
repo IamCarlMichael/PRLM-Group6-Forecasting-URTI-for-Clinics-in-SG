@@ -4,10 +4,24 @@ End-to-end ML project (Group 6) for forecasting Upper Respiratory Tract Infectio
 
 Current focus: **local Docker**. AWS CI/CD can be added later.
 
+## Architecture
+
+- Interactive diagram: [`docs/architecture.html`](docs/architecture.html)
+- Mermaid version: [`docs/architecture.md`](docs/architecture.md)
+
+Open the HTML locally:
+
+```bash
+open docs/architecture.html
+```
+
 ## Project Structure
 
 ```text
 .
+├── docs/
+│   ├── architecture.html      # interactive pipeline diagram
+│   └── architecture.md        # Mermaid architecture diagram
 ├── artifacts/                 # model + preprocessor outputs
 ├── notebook/data/urti.csv     # sample training data
 ├── src/
