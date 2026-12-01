@@ -2,37 +2,55 @@
 
 End-to-end ML project (Group 6) for forecasting Upper Respiratory Tract Infection (URTI) case demand across clinics in Singapore.
 
-1. Docker Build checked
-2. Github Workflow
-3. Iam User In AWS
+Current focus: **local Docker**. AWS CI/CD can be added later.
 
 ## Project Structure
 
 ```text
 .
-├── .github/workflows/main.yaml
-├── artifacts/
-├── logs/
-├── notebook/
-│   └── data/urti.csv
+├── artifacts/                 # model + preprocessor outputs
+├── notebook/data/urti.csv     # sample training data
 ├── src/
-│   ├── components/
-│   │   ├── data_ingestion.py
-│   │   ├── data_transformation.py
-│   │   └── model_trainer.py
-│   ├── pipeline/
-│   │   └── predict_pipeline.py
-│   ├── exception.py
-│   ├── logger.py
-│   └── utils.py
-├── templates/
+│   ├── components/            # ingest, transform, train
+│   └── pipeline/              # prediction pipeline
+├── templates/                 # Flask UI
 ├── app.py
 ├── Dockerfile
+├── docker-compose.yml
 ├── requirements.txt
 └── setup.py
 ```
 
-## Local Setup
+## Local Docker (recommended)
+
+### 1. Build image
+
+```bash
+docker compose build
+```
+
+### 2. Train model (writes into ./artifacts)
+
+```bash
+docker compose --profile train run --rm train
+```
+
+### 3. Run Flask app
+
+```bash
+docker compose up app
+```
+
+Open: [http://localhost:8080](http://localhost:8080)  
+Prediction form: [http://localhost:8080/predictdata](http://localhost:8080/predictdata)
+
+Stop:
+
+```bash
+docker compose down
+```
+
+## Local Python (optional, without Docker)
 
 ```bash
 python3 -m venv myenv
@@ -42,34 +60,10 @@ python src/components/data_ingestion.py
 python app.py
 ```
 
-## Docker Setup In EC2 commands to be Executed
+## Later: AWS CI/CD
 
-#optional
+Keep these for later configuration (not required for local Docker):
 
-sudo apt-get update -y
-
-sudo apt-get upgrade
-
-#required
-
-curl -fsSL https://get.docker.com -o get-docker.sh
-
-sudo sh get-docker.sh
-
-sudo usermod -aG docker ubuntu
-
-newgrp docker
-
-## Configure EC2 as self-hosted runner:
-
-## Setup github secrets:
-
-AWS_ACCESS_KEY_ID=
-
-AWS_SECRET_ACCESS_KEY=
-
-AWS_REGION = ap-southeast-1
-
-AWS_ECR_LOGIN_URI = demo>>  548597179073.dkr.ecr.ap-southeast-1.amazonaws.com
-
-ECR_REPOSITORY_NAME = urti-forecasting
+- `.github/workflows/main.yaml`
+- ECR / EC2 self-hosted runner
+- GitHub secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ECR_LOGIN_URI`, `ECR_REPOSITORY_NAME`

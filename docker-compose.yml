@@ -1,0 +1,26 @@
+services:
+  app:
+    build: .
+    image: urti-forecasting:local
+    container_name: urti-forecasting
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./notebook:/app/notebook
+      - ./logs:/app/logs
+    environment:
+      - FLASK_ENV=development
+    restart: unless-stopped
+
+  train:
+    image: urti-forecasting:local
+    build: .
+    container_name: urti-train
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./notebook:/app/notebook
+      - ./logs:/app/logs
+    command: ["python3", "src/components/data_ingestion.py"]
+    profiles:
+      - train
