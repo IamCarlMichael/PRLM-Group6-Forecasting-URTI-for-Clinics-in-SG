@@ -7,4 +7,8 @@ catboost
 xgboost
 dill
 Flask
+jupyter
+notebook
+ipykernel
+ipython
 -e .
