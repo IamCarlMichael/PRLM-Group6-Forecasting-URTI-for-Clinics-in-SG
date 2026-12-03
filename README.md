@@ -67,7 +67,7 @@ docker compose up -d app streamlit prometheus cadvisor grafana
 |-----|---------|
 | http://localhost:8501 | Streamlit app (choose GBM vs LinearRegression) |
 | http://localhost:8080 | Flask prediction app |
-| http://localhost:3000 | Grafana (`admin` / `admin`) |
+| http://localhost:3000 | Grafana |
 | http://localhost:9090 | Prometheus |
 | http://localhost:8081 | cAdvisor |
 

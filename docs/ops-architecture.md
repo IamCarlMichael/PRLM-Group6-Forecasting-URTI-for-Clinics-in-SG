@@ -78,6 +78,6 @@ docker compose --profile monitor up evidently
 Open:
 
 - App: http://localhost:8080
-- Grafana: http://localhost:3000 (`admin` / `admin`)
+- Grafana: http://localhost:3000 (set `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` in `.env`)
 - Evidently reports: http://localhost:8085
 - Prometheus: http://localhost:9090
