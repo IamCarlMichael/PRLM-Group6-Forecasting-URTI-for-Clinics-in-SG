@@ -167,6 +167,9 @@ services:
     image: gcr.io/cadvisor/cadvisor:v0.49.1
     container_name: urti-cadvisor
     privileged: true
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
