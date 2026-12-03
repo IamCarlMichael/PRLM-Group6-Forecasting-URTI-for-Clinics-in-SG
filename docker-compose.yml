@@ -27,6 +27,7 @@ services:
     volumes:
       - ./streamlit_app.py:/app/streamlit_app.py:ro
       - ./src:/app/src:ro
+      - ./config:/app/config:ro
       - ./artifacts:/app/artifacts
       - ./notebook:/app/notebook
       - ./data:/app/data
@@ -35,6 +36,7 @@ services:
     environment:
       - PYTHONPATH=/app/src:/app
       - DATA_GOV_SG_API_KEY=${DATA_GOV_SG_API_KEY:-}
+      - COLLECT_BOOTSTRAP_DAYS=${COLLECT_BOOTSTRAP_DAYS:-14}
     command:
       [
         "streamlit",

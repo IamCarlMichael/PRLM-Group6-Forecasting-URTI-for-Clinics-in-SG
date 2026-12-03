@@ -1,0 +1,3 @@
+date,wind_speed_mean_knots,wind_speed_min_knots,wind_speed_max_knots,n_station_readings
+2026-12-01,3.011,0.2,15.3,25840
+2026-12-02,3.541,0.1,15.6,25798

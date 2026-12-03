@@ -46,7 +46,15 @@ def run(cmd: list[str], env: dict | None = None) -> None:
 
 def stage_collect() -> None:
     """Pull incremental weather + air quality from data.gov.sg APIs."""
-    run([sys.executable, str(SRC / "incremental_weather_air_quality.py")])
+    bootstrap_days = os.environ.get("COLLECT_BOOTSTRAP_DAYS", "14")
+    run(
+        [
+            sys.executable,
+            str(SRC / "incremental_weather_air_quality.py"),
+            "--bootstrap-days",
+            str(bootstrap_days),
+        ]
+    )
 
 
 def stage_features() -> None:

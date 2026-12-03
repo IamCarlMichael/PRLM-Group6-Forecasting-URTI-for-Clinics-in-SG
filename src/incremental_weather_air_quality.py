@@ -159,20 +159,32 @@ def write_daily_from_hourly(dataset, raw_rows):
     atomic_csv(path, columns, rows)
 
 
-def update_air(dataset, end, key, retries, limiter, log):
+def update_air(dataset, end, key, retries, limiter, log, bootstrap_start: date | None):
     module = fetch_pm25 if dataset == "pm25" else fetch_psi
     path = AIR / f"{dataset}_hourly_singapore.csv"
-    rows = read_csv(path, module.RAW_COLUMNS)
-    existing = dates(rows, path)
-    grouped = rows_by_date(rows)
-    for day in sorted(existing):
-        reason = regional_completeness(dataset, grouped[day.isoformat()])
-        if reason and (day.isoformat(), dataset) not in log:
-            record_missing(log, day, dataset, reason)
+    rows = read_csv(path, module.RAW_COLUMNS, required=False)
+    if rows:
+        existing = dates(rows, path)
+        grouped = rows_by_date(rows)
+        for day in sorted(existing):
+            reason = regional_completeness(dataset, grouped[day.isoformat()])
+            if reason and (day.isoformat(), dataset) not in log:
+                record_missing(log, day, dataset, reason)
+        # Rebuild first: this also repairs an interruption after hourly data was saved.
+        write_daily_from_hourly(dataset, rows)
+        day = min(existing)
+    else:
+        if bootstrap_start is None:
+            raise FileNotFoundError(
+                f"Required existing CSV not found: {path}. "
+                "Re-run with --bootstrap-days N for a first-time pull."
+            )
+        print(f"{dataset}: bootstrapping empty file from {bootstrap_start}", flush=True)
+        atomic_csv(path, module.RAW_COLUMNS, [])
+        rows = []
+        existing = set()
+        day = bootstrap_start
 
-    # Rebuild first: this also repairs an interruption after hourly data was saved.
-    write_daily_from_hourly(dataset, rows)
-    day = min(existing)
     while day <= end:
         if day not in existing and (day.isoformat(), dataset) not in log:
             print(f"{dataset}: fetching {day}", flush=True)
@@ -200,18 +212,31 @@ def update_air(dataset, end, key, retries, limiter, log):
         day += timedelta(days=1)
 
 
-def update_weather(metric, end, key, retries, limiter, log):
+def update_weather(metric, end, key, retries, limiter, log, bootstrap_start: date | None):
     path = WEATHER / f"{metric.name}_daily_singapore.csv"
     columns = weather.csv_columns(metric)
-    rows = read_csv(path, columns)
-    unique_daily(rows, path)
-    existing = dates(rows, path)
-    for row in rows:
-        if any(row.get(c) in (None, "") for c in columns if c != "date"):
-            day = date.fromisoformat(row["date"])
-            if (row["date"], metric.name) not in log:
-                record_missing(log, day, metric.name, "Existing daily data has missing fields")
-    day = min(existing)
+    rows = read_csv(path, columns, required=False)
+    if rows:
+        unique_daily(rows, path)
+        existing = dates(rows, path)
+        for row in rows:
+            if any(row.get(c) in (None, "") for c in columns if c != "date"):
+                day = date.fromisoformat(row["date"])
+                if (row["date"], metric.name) not in log:
+                    record_missing(log, day, metric.name, "Existing daily data has missing fields")
+        day = min(existing)
+    else:
+        if bootstrap_start is None:
+            raise FileNotFoundError(
+                f"Required existing CSV not found: {path}. "
+                "Re-run with --bootstrap-days N for a first-time pull."
+            )
+        print(f"{metric.name}: bootstrapping empty file from {bootstrap_start}", flush=True)
+        atomic_csv(path, columns, [])
+        rows = []
+        existing = set()
+        day = bootstrap_start
+
     while day <= end:
         if day not in existing and (day.isoformat(), metric.name) not in log:
             print(f"{metric.name}: fetching {day}", flush=True)
@@ -236,12 +261,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--end-date", type=date.fromisoformat,
                         help="Optional last date in YYYY-MM-DD, no later than yesterday Singapore time")
+    parser.add_argument(
+        "--bootstrap-days",
+        type=int,
+        default=int(os.environ.get("COLLECT_BOOTSTRAP_DAYS", "14")),
+        help="If raw CSVs are missing, fetch this many days ending at --end-date (default: 14)",
+    )
     parser.add_argument("--retries", type=int, default=5)
     args = parser.parse_args()
     yesterday = datetime.now(SINGAPORE).date() - timedelta(days=1)
     end = args.end_date or yesterday
-    if end > yesterday or args.retries < 0:
-        parser.error("End date must not be later than yesterday; retries must be non-negative")
+    if end > yesterday or args.retries < 0 or args.bootstrap_days < 1:
+        parser.error(
+            "End date must not be later than yesterday; retries must be non-negative; "
+            "bootstrap-days must be >= 1"
+        )
+    bootstrap_start = end - timedelta(days=args.bootstrap_days - 1)
     key = os.environ.get("DATA_GOV_SG_API_KEY")
     if not key:
         raise SystemExit("Set DATA_GOV_SG_API_KEY before running.")
@@ -249,11 +284,15 @@ def main():
         log = missing_log()
         # The same limiter is used by all APIs and on every pagination/retry call.
         limiter = fetch_pm25.RateLimiter(30, 12.0)
-        print(f"Updating through {end} (Singapore time)", flush=True)
+        print(
+            f"Updating through {end} (Singapore time); "
+            f"bootstrap_start={bootstrap_start} if raw files are empty",
+            flush=True,
+        )
         for dataset in ("pm25", "psi"):
-            update_air(dataset, end, key, args.retries, limiter, log)
+            update_air(dataset, end, key, args.retries, limiter, log, bootstrap_start)
         for metric in WEATHER_METRICS:
-            update_weather(metric, end, key, args.retries, limiter, log)
+            update_weather(metric, end, key, args.retries, limiter, log, bootstrap_start)
         if not MISSING.exists():
             atomic_csv(MISSING, MISSING_COLUMNS, [])
     print(f"Complete. Combined missing-data list: {MISSING}", flush=True)
