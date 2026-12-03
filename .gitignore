@@ -97,8 +97,10 @@ celerybeat.pid
 # SageMath parsed files
 *.sage.py
 
-# Environments
+# Environments / secrets (never commit real keys)
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -106,6 +108,16 @@ ENV/
 env.bak/
 venv.bak/
 myenv/
+
+# Local API / AWS secret config
+config/secrets.env
+config/secrets.yaml
+config/secrets.json
+config/*.local.*
+**/credentials
+**/credentials.json
+*.pem
+*.key
 
 # Spyder project settings
 .spyderproject

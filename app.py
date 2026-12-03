@@ -1,10 +1,19 @@
-from flask import Flask, render_template, request
+from flask import Flask, Response, render_template, request
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, generate_latest
 
 from src.pipeline.predict_pipeline import CustomData, PredictPipeline
 
 application = Flask(__name__)
-
 app = application
+
+PREDICTION_REQUESTS = Counter(
+    "urti_prediction_requests_total",
+    "Total prediction requests handled by the Flask app",
+)
+PREDICTION_ERRORS = Counter(
+    "urti_prediction_errors_total",
+    "Total prediction request failures",
+)
 
 
 @app.route("/")
@@ -16,7 +25,9 @@ def index():
 def predict_datapoint():
     if request.method == "GET":
         return render_template("home.html")
-    else:
+
+    try:
+        PREDICTION_REQUESTS.inc()
         data = CustomData(
             clinic_id=request.form.get("clinic_id"),
             region=request.form.get("region"),
@@ -35,6 +46,19 @@ def predict_datapoint():
         predict_pipeline = PredictPipeline()
         results = predict_pipeline.predict(pred_df)
         return render_template("home.html", results=round(float(results[0]), 2))
+    except Exception:
+        PREDICTION_ERRORS.inc()
+        raise
+
+
+@app.route("/metrics")
+def metrics():
+    return Response(generate_latest(), mimetype=CONTENT_TYPE_LATEST)
+
+
+@app.route("/health")
+def health():
+    return {"status": "ok"}
 
 
 if __name__ == "__main__":

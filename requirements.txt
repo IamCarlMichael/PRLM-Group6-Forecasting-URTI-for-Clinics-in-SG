@@ -1,5 +1,5 @@
-pandas
-numpy
+numpy>=1.23.5,<2.0
+pandas>=1.5.0,<2.3
 seaborn
 matplotlib
 scikit-learn==1.2.2
@@ -11,4 +11,7 @@ jupyter
 notebook
 ipykernel
 ipython
+prometheus_client
+evidently==0.4.40
+streamlit
 -e .

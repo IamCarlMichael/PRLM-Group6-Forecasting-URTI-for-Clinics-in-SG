@@ -1,0 +1,67 @@
+{
+  "target": "target_pct_change_vs_l7d",
+  "feature_cols": [
+    "urti_lag_1w_avg",
+    "urti_prev_4w_mean",
+    "target_week_public_holiday_count",
+    "target_week_has_long_weekend",
+    "pm25_sg_mean_ug_m3_days_1_to_3",
+    "psi_sg_mean_days_1_to_3",
+    "air_temperature_mean_c_days_1_to_3",
+    "rainfall_mean_station_total_mm_days_1_to_3",
+    "relative_humidity_mean_percent_days_1_to_3",
+    "wind_speed_mean_knots_days_1_to_3",
+    "wind_direction_sin_mean_days_1_to_3",
+    "wind_direction_cos_mean_days_1_to_3"
+  ],
+  "id_cols": [
+    "forecast_issue_date",
+    "target_week_start_date"
+  ],
+  "models": {
+    "GBM": {
+      "path": "models/gbm_pct_target.pkl",
+      "type": "gbm_from_scratch",
+      "val": {
+        "RMSE": 6.3868262204323285,
+        "MAE": 5.510889827897653,
+        "R2": 0.3726691097636501
+      },
+      "test": {
+        "RMSE": 8.55406657338202,
+        "MAE": 6.463646307367322,
+        "R2": -0.019112964608160254
+      }
+    },
+    "LinearRegression": {
+      "path": "models/linear_pct_target.pkl",
+      "type": "sklearn_linear_regression",
+      "val": {
+        "RMSE": 6.8293761729960485,
+        "MAE": 5.723768029716232,
+        "R2": 0.28272029331207205
+      },
+      "test": {
+        "RMSE": 18.387864385648395,
+        "MAE": 13.593434024721523,
+        "R2": -3.709118930456464
+      }
+    }
+  },
+  "reference_row": {
+    "forecast_issue_date": "2026-03-19 00:00:00",
+    "target_week_start_date": "2026-03-22 00:00:00",
+    "urti_lag_1w_avg": 2736.0,
+    "urti_prev_4w_mean": 2835.0,
+    "target_week_public_holiday_count": 1.0,
+    "target_week_has_long_weekend": 0.0,
+    "pm25_sg_mean_ug_m3_days_1_to_3": 14.48333,
+    "psi_sg_mean_days_1_to_3": 51.928,
+    "air_temperature_mean_c_days_1_to_3": 28.14467,
+    "rainfall_mean_station_total_mm_days_1_to_3": 3.156,
+    "relative_humidity_mean_percent_days_1_to_3": 77.675,
+    "wind_speed_mean_knots_days_1_to_3": 4.48733,
+    "wind_direction_sin_mean_days_1_to_3": 0.56151,
+    "wind_direction_cos_mean_days_1_to_3": 0.81815
+  }
+}

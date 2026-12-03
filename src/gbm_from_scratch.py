@@ -52,6 +52,16 @@ class DecisionTreeRegressor:
         self.feature_importances_: Optional[np.ndarray] = None
         self._rng = np.random.default_rng(random_state)
 
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        # Avoid pickling NumPy BitGenerator (breaks across host/Docker NumPy builds).
+        state.pop("_rng", None)
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._rng = np.random.default_rng(getattr(self, "random_state", None))
+
     def fit(self, X: np.ndarray, y: np.ndarray) -> "DecisionTreeRegressor":
         X = np.asarray(X, dtype=float)
         y = np.asarray(y, dtype=float).ravel()
@@ -199,6 +209,16 @@ class GradientBoostingRegressor:
         self.val_loss_: list[float] = []
         self.best_iteration_: int = 0
         self._rng = np.random.default_rng(random_state)
+
+    def __getstate__(self):
+        state = self.__dict__.copy()
+        # Avoid pickling NumPy BitGenerator (breaks across host/Docker NumPy builds).
+        state.pop("_rng", None)
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._rng = np.random.default_rng(getattr(self, "random_state", None))
 
     def fit(
         self,
