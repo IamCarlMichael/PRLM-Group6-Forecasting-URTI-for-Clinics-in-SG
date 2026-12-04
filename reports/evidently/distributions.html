@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>URTI Data Distributions</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 1100px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+    h1 { font-size: 1.6rem; margin-bottom: 0.25rem; }
+    p { line-height: 1.45; color: #444; }
+    img { width: 100%; border: 1px solid #ddd; }
+    code { background: #f4f4f4; padding: 0.1rem 0.35rem; }
+    a { color: #b00000; }
+  </style>
+</head>
+<body>
+  <h1>Data distributions</h1>
+  <p>
+    <strong>Reference</strong> = train split (what the model learned from).<br/>
+    <strong>Current</strong> = test split (a later window, used as a stand-in for fresh production data).
+  </p>
+  <p>
+    Grey = reference, red = current. Overlap means the feature looks similar;
+    big shape/location shifts mean drift (the model may see unfamiliar inputs).
+  </p>
+  <p>
+    Generated 2026-12-04 03:50 UTC ·
+    reference rows=123 · current rows=16 ·
+    <a href="index.html">back to report index</a>
+  </p>
+  <img src="distributions.png" alt="Reference vs current feature distributions" />
+</body>
+</html>

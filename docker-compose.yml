@@ -139,6 +139,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./notebook:/app/notebook
+      - ./monitoring:/app/monitoring
       - ./reports:/app/reports
     working_dir: /app
     command:
@@ -168,7 +169,6 @@ services:
     container_name: urti-cadvisor
     privileged: true
     command:
-      - --docker_only=true
       - --housekeeping_interval=15s
     volumes:
       - /:/rootfs:ro
