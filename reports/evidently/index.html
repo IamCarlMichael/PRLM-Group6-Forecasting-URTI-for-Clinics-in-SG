@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>URTI Evidently Reports</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 720px; margin: 2.5rem auto; padding: 0 1rem; color: #222; }
+    h1 { font-size: 1.7rem; }
+    li { margin: 0.6rem 0; line-height: 1.4; }
+    a { color: #b00000; }
+    .meta { color: #666; font-size: 0.95rem; }
+    .tip { background: #f7f3f0; padding: 0.9rem 1rem; border-left: 4px solid #b00000; }
+  </style>
+</head>
+<body>
+  <h1>URTI Evidently reports</h1>
+  <p class="meta">
+    Generated 2026-12-04T03:50:36.069542+00:00<br/>
+    Reference (train) rows: 123 ·
+    Current (test) rows: 16 ·
+    Features: 12
+  </p>
+  <div class="tip">
+    If Evidently’s <strong>DATA DISTRIBUTION</strong> tab looks blank, open
+    <a href="distributions.html"><strong>distributions.html</strong></a> instead —
+    same comparison, always visible.
+  </div>
+  <ul>
+    <li><a href="distributions.html"><strong>Data distributions</strong></a> — histograms of train vs test (start here)</li>
+    <li><a href="data_drift_report.html">Data drift report</a> — per-feature drift scores + quality</li>
+    <li><a href="target_drift_report.html">Target drift report</a> — drift in <code>target_pct_change_vs_l7d</code></li>
+    <li><a href="latest_summary.json">latest_summary.json</a></li>
+  </ul>
+  <p class="tip">
+    <strong>What the tabs mean:</strong> <em>DATA DRIFT</em> = did the statistical
+    test flag a shift? <em>DATA DISTRIBUTION</em> = the actual histogram overlay
+    (reference grey vs current red). A “no drift” result with similar histograms
+    means train and test still look alike.
+  </p>
+</body>
+</html>
