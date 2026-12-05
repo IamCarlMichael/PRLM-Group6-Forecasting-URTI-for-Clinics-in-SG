@@ -113,6 +113,8 @@ services:
       - ./data:/app/data
       - ./models:/app/models
       - ./logs:/app/logs
+      - ./monitoring:/app/monitoring
+      - ./reports:/app/reports
     command: ["python3", "-m", "src.pipeline.run_local_pipeline", "--stage", "train"]
     profiles: ["train"]
 
@@ -127,8 +129,26 @@ services:
       - ./data:/app/data
       - ./models:/app/models
       - ./logs:/app/logs
-    command: ["python3", "-m", "src.components.train_two_models"]
+    command: ["python3", "-m", "src.components.train_production_gbm"]
     profiles: ["train-models"]
+
+  retrain:
+    image: urti-forecasting:local
+    build: .
+    container_name: urti-retrain
+    environment:
+      - PYTHONPATH=/app/src:/app
+      - RETRAIN_WITH_FEATURES=${RETRAIN_WITH_FEATURES:-1}
+      - RETRAIN_WITH_MONITOR=${RETRAIN_WITH_MONITOR:-1}
+    volumes:
+      - ./notebook:/app/notebook
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./monitoring:/app/monitoring
+      - ./reports:/app/reports
+    command: ["python3", "-m", "src.pipeline.run_local_pipeline", "--stage", "retrain"]
+    profiles: ["retrain"]
 
   evidently:
     image: urti-forecasting:local

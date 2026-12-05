@@ -1,4 +1,5 @@
 {
+  "production_model": "GBM",
   "target": "target_pct_change_vs_l7d",
   "feature_cols": [
     "urti_lag_1w_avg",
@@ -18,33 +19,32 @@
     "forecast_issue_date",
     "target_week_start_date"
   ],
+  "trained_at_utc": "2026-12-05T10:32:57.871061+00:00",
+  "gbm_params": {
+    "n_estimators": 150,
+    "learning_rate": 0.1,
+    "max_depth": 4,
+    "min_samples_split": 6,
+    "min_samples_leaf": 3,
+    "subsample": 0.8,
+    "early_stopping_rounds": 20,
+    "random_state": 42,
+    "trees_retained": 22
+  },
   "models": {
     "GBM": {
       "path": "models/gbm_pct_target.pkl",
       "type": "gbm_from_scratch",
+      "production": true,
       "val": {
-        "RMSE": 6.3868262204323285,
-        "MAE": 5.510889827897653,
-        "R2": 0.3726691097636501
+        "RMSE": 5.652851032643933,
+        "MAE": 4.774575674196116,
+        "R2": 0.5085701239052993
       },
       "test": {
-        "RMSE": 8.55406657338202,
-        "MAE": 6.463646307367322,
-        "R2": -0.019112964608160254
-      }
-    },
-    "LinearRegression": {
-      "path": "models/linear_pct_target.pkl",
-      "type": "sklearn_linear_regression",
-      "val": {
-        "RMSE": 6.8293761729960485,
-        "MAE": 5.723768029716232,
-        "R2": 0.28272029331207205
-      },
-      "test": {
-        "RMSE": 18.387864385648395,
-        "MAE": 13.593434024721523,
-        "R2": -3.709118930456464
+        "RMSE": 9.872057277418229,
+        "MAE": 7.8247719717047355,
+        "R2": -0.35735175129931185
       }
     }
   },

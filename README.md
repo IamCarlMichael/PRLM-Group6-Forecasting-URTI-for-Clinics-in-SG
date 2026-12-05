@@ -81,24 +81,31 @@ docker compose up -d app streamlit prometheus cadvisor grafana
 
 | URL | Purpose |
 |-----|---------|
-| http://localhost:8501 | Streamlit app (choose GBM vs LinearRegression) |
+| http://localhost:8501 | Streamlit app (production **GBM** only) |
 | http://localhost:8080 | Flask prediction app |
 | http://localhost:3000 | Grafana |
 | http://localhost:9090 | Prometheus |
 | http://localhost:8081 | cAdvisor |
 
-### 3. Train the 2 models (required once for Streamlit)
+### 3. Train / retrain production GBM (required once for Streamlit)
 
 ```bash
+# Train GBM only (writes models/gbm_pct_target.pkl + model_registry.json)
 docker compose --profile train-models run --rm train-models
+
+# Full MLOps retrain: features → GBM → Evidently
+docker compose --profile retrain run --rm retrain
+# or: python -m src.pipeline.run_local_pipeline --stage retrain
 ```
 
 Saves:
-- `models/gbm_pct_target.pkl`
-- `models/linear_pct_target.pkl`
-- `models/model_registry.json`
+- `models/gbm_pct_target.pkl` (production)
+- `models/model_registry.json` (`production_model: GBM`)
 
 Target: `target_pct_change_vs_l7d`
+
+Retrain env: `RETRAIN_WITH_FEATURES=1` (default), `RETRAIN_WITH_MONITOR=1` (default).  
+Collect/`Update` does **not** auto-retrain; use `--stage retrain` when needed.
 
 ### 4. Collect API data regularly
 
@@ -128,7 +135,7 @@ Evidently reports: http://localhost:8085
 ### 6. Stop
 
 ```bash
-docker compose --profile monitor --profile pipeline --profile collect --profile train --profile train-models --profile scheduler down
+docker compose --profile monitor --profile pipeline --profile collect --profile train --profile train-models --profile retrain --profile scheduler down
 ```
 
 ## Pipeline stages (inside container or host)
@@ -136,7 +143,8 @@ docker compose --profile monitor --profile pipeline --profile collect --profile 
 ```bash
 python -m src.pipeline.run_local_pipeline --stage collect
 python -m src.pipeline.run_local_pipeline --stage features
-python -m src.pipeline.run_local_pipeline --stage train
+python -m src.pipeline.run_local_pipeline --stage train      # GBM only
+python -m src.pipeline.run_local_pipeline --stage retrain    # features → GBM → monitor
 python -m src.pipeline.run_local_pipeline --stage monitor
 python -m src.pipeline.run_local_pipeline --stage all --skip-collect
 ```

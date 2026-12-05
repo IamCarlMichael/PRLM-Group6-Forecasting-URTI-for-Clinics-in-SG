@@ -1,16 +1,18 @@
-"""Local end-to-end pipeline: collect -> features -> train/select -> monitor.
+"""Local end-to-end pipeline: collect -> features -> retrain(GBM) -> monitor.
 
 Data path (see docs/ops-architecture.md):
   1) incremental_weather_air_quality.py  — daily API pull (embeds hourly→daily aggregate)
   2) fetch_urti_bulletin.py              — scrape CDA weekly PDFs → urti_weekly.csv
   3) create_weekly_master_from_raw.py    — historical labelled master
   4) prepare_weekly_forecast_input.py    — Thursday forecast feature row
+  5) train_production_gbm.py             — production GBM retrain
 
 Stages:
 
   python -m src.pipeline.run_local_pipeline --stage collect
   python -m src.pipeline.run_local_pipeline --stage features
   python -m src.pipeline.run_local_pipeline --stage train
+  python -m src.pipeline.run_local_pipeline --stage retrain
   python -m src.pipeline.run_local_pipeline --stage monitor
   python -m src.pipeline.run_local_pipeline --stage all
 """
@@ -89,13 +91,43 @@ def stage_collect() -> None:
 
 
 def stage_features() -> None:
-    """Steps 4–5: historical weekly master + Thursday forecast input from raw."""
+    """Rebuild historical weekly master + Thursday forecast input from raw."""
     run([sys.executable, str(SRC / "create_weekly_master_from_raw.py")])
     run([sys.executable, str(SRC / "prepare_weekly_forecast_input.py")])
 
+
 def stage_train() -> None:
-    """Ingest split features, transform, train/select model into artifacts/."""
-    run([sys.executable, str(SRC / "components" / "data_ingestion.py")])
+    """Train / replace the production GBM only."""
+    run([sys.executable, "-m", "src.components.train_production_gbm"])
+
+
+def stage_retrain() -> None:
+    """MLOps retrain: optional feature rebuild, then production GBM, then monitor.
+
+    Env:
+      RETRAIN_WITH_FEATURES=1  — rebuild weekly master + forecast input first
+      RETRAIN_WITH_MONITOR=0   — skip Evidently after train (default: run monitor)
+    """
+    with_features = os.environ.get("RETRAIN_WITH_FEATURES", "1").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    with_monitor = os.environ.get("RETRAIN_WITH_MONITOR", "1").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    print(
+        "Starting production GBM retrain "
+        f"(features={with_features}, monitor={with_monitor})",
+        flush=True,
+    )
+    if with_features:
+        stage_features()
+    stage_train()
+    if with_monitor:
+        stage_monitor()
 
 
 def stage_monitor() -> None:
@@ -107,6 +139,7 @@ STAGES = {
     "collect": stage_collect,
     "features": stage_features,
     "train": stage_train,
+    "retrain": stage_retrain,
     "monitor": stage_monitor,
 }
 
@@ -122,16 +155,36 @@ def main() -> None:
     parser.add_argument(
         "--skip-collect",
         action="store_true",
-        help="When stage=all, skip API collection (useful offline)",
+        help="When stage=all, skip API/URTI collection (useful offline)",
+    )
+    parser.add_argument(
+        "--skip-retrain",
+        action="store_true",
+        help="When stage=all, skip GBM retrain (collect/features/monitor only)",
     )
     args = parser.parse_args()
 
     if args.stage == "all":
-        order = ["collect", "features", "train", "monitor"]
+        # Default full ops loop does not auto-retrain; collect → features → monitor.
+        # Explicit retrain: --stage retrain
+        order = ["collect", "features", "monitor"]
         if args.skip_collect:
             order = [s for s in order if s != "collect"]
+        if not args.skip_retrain and os.environ.get("PIPELINE_AUTO_RETRAIN", "").lower() in (
+            "1",
+            "true",
+            "yes",
+        ):
+            # Insert retrain before monitor when explicitly enabled.
+            if "monitor" in order:
+                order.insert(order.index("monitor"), "retrain")
+            else:
+                order.append("retrain")
         for name in order:
-            STAGES[name]()
+            if name == "retrain":
+                stage_retrain()
+            else:
+                STAGES[name]()
     else:
         STAGES[args.stage]()
 

@@ -72,8 +72,11 @@ independent; run 4 and/or 5 only when the inputs you need are present.
 
 ML package path (after features exist):
 
-- `src/components/data_ingestion.py` → transform → `model_trainer.py`
-- `src/pipeline/predict_pipeline.py` + Flask `app.py` / Streamlit
+- **Production model: GBM only** — `src/components/train_production_gbm.py`
+- Retrain stage: `python -m src.pipeline.run_local_pipeline --stage retrain`  
+  (features → GBM → Evidently; not run on every collect/`Update`)
+- Streamlit serves `models/gbm_pct_target.pkl` via `model_registry.json`
+- Flask `app.py` / older `artifacts/model.pkl` path is legacy scaffolding
 
 ## Target local flow
 
@@ -99,7 +102,9 @@ flowchart LR
 | `app` | 8080 | Prediction UI + `/metrics` |
 | `collect` | — | Profile: API incremental pull |
 | `pipeline` | — | Profile: features + train + Evidently (skip collect) |
-| `train` | — | Profile: train only |
+| `train` | — | Profile: train production GBM only |
+| `train-models` | — | Profile: same GBM train entrypoint |
+| `retrain` | — | Profile: features → GBM → Evidently |
 | `evidently` | 8085 | Profile: generate + serve HTML reports |
 | `prometheus` | 9090 | Metrics scrape |
 | `cadvisor` | 8081 | Container metrics |
