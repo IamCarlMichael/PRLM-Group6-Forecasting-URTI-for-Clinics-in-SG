@@ -3,6 +3,7 @@
 Use this when you are ready to move from local Docker to AWS.  
 **Do not put real keys in git.** Put them in AWS / GitHub Secrets / local `config/secrets.env` only.
 
+For **SageMaker** (managed GBM endpoint / optional training job), see [`sagemaker-setup.md`](./sagemaker-setup.md).
 ## 1) What you need in AWS Console
 
 Region recommendation for Singapore: **`ap-southeast-1`**.

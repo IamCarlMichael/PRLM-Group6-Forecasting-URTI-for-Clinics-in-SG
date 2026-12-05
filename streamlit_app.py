@@ -140,7 +140,8 @@ def main() -> None:
     st.info(
         "Weekly URTI attendance forecast for Singapore polyclinics. "
         "Use **Update** to sync weather/air-quality (API) and the latest CDA "
-        "URTI bulletin, then choose a model for next-week predicted % change."
+        "URTI bulletin, then pick a prediction week for the next-week % change "
+        "(production model: **GBM**)."
     )
 
     registry = load_registry()
@@ -222,7 +223,7 @@ def main() -> None:
     with d3:
         st.text_input("End", value=fmt_day(selected_end), disabled=True)
 
-    st.caption(f"Production model: **{production_model}** (GBM only)")
+    st.caption(f"Production model: **{production_model}**")
 
     row = history.loc[
         history["target_week_start_date"].dt.date == selected_start
