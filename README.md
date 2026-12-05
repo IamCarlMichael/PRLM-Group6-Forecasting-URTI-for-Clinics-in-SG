@@ -154,11 +154,11 @@ python -m src.pipeline.run_local_pipeline --stage all --skip-collect
 - **Grafana + Prometheus + cAdvisor** → Docker container CPU/memory/health
 - **Evidently AI** → ML data drift / target drift reports in `reports/evidently/`
 
-## Later: AWS CI/CD
+## Later: AWS CI/CD / SageMaker
 
-Full console checklist: [`docs/aws-setup.md`](docs/aws-setup.md)
-
+- EC2 + ECR checklist: [`docs/aws-setup.md`](docs/aws-setup.md)
+- **SageMaker** (custom GBM endpoint): [`docs/sagemaker-setup.md`](docs/sagemaker-setup.md)  
+  Inference image: `serving/sagemaker/Dockerfile` (`/ping`, `/invocations`)
 - `.github/workflows/main.yaml`
-- ECR / EC2 self-hosted runner
 - GitHub secrets: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ECR_LOGIN_URI`, `ECR_REPOSITORY_NAME`
 - Keep `DATA_GOV_SG_API_KEY` in AWS SSM / runtime env (not in the image)
