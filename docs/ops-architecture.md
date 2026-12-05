@@ -1,27 +1,79 @@
 # Ops Architecture: Collect → Ingest → Model → Docker Monitoring
 
-## API data collectors under `src/`
+## Data collection, cleaning & preparation (combined)
+
+Weather / air quality update **daily** via API. URTI attendance is scraped
+**automatically** from the public CDA weekly infectious-disease bulletin PDFs
+(usually published weekly). Feature builds join whatever is already on disk under
+`data/raw/`.
+
+### Incremental update sequence
+
+| Step | Script | Role | Cadence |
+|------|--------|------|---------|
+| 1 | `incremental_weather_air_quality.py` | Pull new PM2.5, PSI (hourly) + 5 weather metrics up to yesterday SG time; append raw CSVs; log gaps in `missing_data.csv` | Daily / on demand |
+| 2 | `aggregate_air_quality_daily.py` | Hourly → daily mean/min/max for PM2.5 & PSI | **Called inside step 1** after each air-quality day (also runnable alone) |
+| 3 | `fetch_urti_bulletin.py` | Scrape CDA year index → download PDFs → extract Acute Upper Respiratory Infections avg daily attendance → upsert `urti_weekly.csv` | Weekly (automated; also in `--stage collect`) |
+| 4 | `create_weekly_master_from_raw.py` | Join raw daily env + URTI + holidays → historical `weekly_master_features.csv` (labelled weeks only) | After new URTI and/or env catch-up |
+| 5 | `prepare_weekly_forecast_input.py` | Build one Thursday-issue forecast feature row when lag URTI + days 1–3 env are ready | Thursday cycle (forecast) |
+
+Supporting helpers (used by 4–5, not separate ops steps):
+
+- `create_master_features_daily.py` — load/clean daily sources & holiday calendar
+- `weekly_phv2_create_master_features.py` — PHV2 row builder (lookbacks, holiday flags, target)
+
+Cleaning / validation already in these scripts:
+
+- API 404 / empty days → `data/raw/missing_data.csv` (no invented values)
+- Incomplete hourly regional coverage flagged in the missing log
+- Atomic CSV writes + shared file lock across updater / URTI / masters
+- URTI: Sunday start, 7-day end, epi week 1–53, positive finite attendance; bulletin sync can update provisional revisions
+- Forecast builder refuses to invent missing URTI weeks or env days 1–3
+
+### Cadence diagram
+
+```mermaid
+flowchart TD
+  api[data.gov.sg APIs] --> s1[1 incremental_weather_air_quality]
+  s1 --> s2[2 aggregate hourly to daily]
+  s2 --> raw_aq[raw air-quality daily]
+  s1 --> raw_wx[raw weather daily]
+  cda[CDA weekly bulletin PDFs] --> s3[3 fetch_urti_bulletin automated]
+  s3 --> raw_urti[raw urti_weekly.csv]
+  holidays[public holidays CSV] --> s4
+  raw_aq --> s4[4 create_weekly_master_from_raw]
+  raw_wx --> s4
+  raw_urti --> s4
+  s4 --> hist[weekly_master_features.csv historical train]
+  raw_aq --> s5[5 prepare_weekly_forecast_input]
+  raw_wx --> s5
+  raw_urti --> s5
+  holidays --> s5
+  s5 --> forecast[forecast_input_THURSDAY.csv]
+```
+
+**Important:** Step 4 rebuilds the historical training table. Step 5 prepares a
+live/next-week forecast row. Weather update (1–2) and URTI entry (3) are
+independent; run 4 and/or 5 only when the inputs you need are present.
+
+### Collector / builder inventory
 
 | Script | Source | Output |
 |--------|--------|--------|
 | `fetch_pm25.py` | data.gov.sg PM2.5 API | `data/raw/air-quality/pm25_hourly_singapore.csv` |
 | `fetch_psi.py` | data.gov.sg PSI API | `data/raw/air-quality/psi_hourly_singapore.csv` |
 | `weather_downloader.py` | data.gov.sg weather APIs | `data/raw/weather/*_daily_*.csv` |
-| `incremental_weather_air_quality.py` | orchestrates the above | updates raw CSVs + `missing_data.csv` |
+| `incremental_weather_air_quality.py` | orchestrates fetch + aggregate | updates raw CSVs + `missing_data.csv` |
 | `aggregate_air_quality_daily.py` | local aggregation | daily PM2.5 / PSI CSVs |
-| `urti_weekly_store.py` | **manual** URTI entry (not API) | `data/raw/urti-attendance/urti_weekly.csv` |
+| `fetch_urti_bulletin.py` | CDA weekly bulletin PDFs (scrape) | `urti_weekly.csv` + cached PDFs under `bulletins/` |
+| `urti_weekly_store.py` | validate / upsert URTI CSV rows | `data/raw/urti-attendance/urti_weekly.csv` |
+| `create_weekly_master_from_raw.py` | raw join | `data/processed-master-weekly/weekly_master_features.csv` |
+| `prepare_weekly_forecast_input.py` | raw join at Thursday cutoff | `data/processed-master-weekly/forecast-inputs/` |
 
-Feature builders (post-collection):
-
-- `create_weekly_master_from_raw.py`
-- `prepare_weekly_forecast_input.py`
-- `weekly_phv2_create_master_features.py`
-- `create_master_features_daily.py`
-
-ML package path (existing):
+ML package path (after features exist):
 
 - `src/components/data_ingestion.py` → transform → `model_trainer.py`
-- `src/pipeline/predict_pipeline.py` + Flask `app.py`
+- `src/pipeline/predict_pipeline.py` + Flask `app.py` / Streamlit
 
 ## Target local flow
 

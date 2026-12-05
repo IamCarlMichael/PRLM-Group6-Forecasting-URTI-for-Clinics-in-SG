@@ -1,6 +1,12 @@
 """Local end-to-end pipeline: collect -> features -> train/select -> monitor.
 
-Stages can be run individually:
+Data path (see docs/ops-architecture.md):
+  1) incremental_weather_air_quality.py  — daily API pull (embeds hourly→daily aggregate)
+  2) fetch_urti_bulletin.py              — scrape CDA weekly PDFs → urti_weekly.csv
+  3) create_weekly_master_from_raw.py    — historical labelled master
+  4) prepare_weekly_forecast_input.py    — Thursday forecast feature row
+
+Stages:
 
   python -m src.pipeline.run_local_pipeline --stage collect
   python -m src.pipeline.run_local_pipeline --stage features
@@ -45,23 +51,47 @@ def run(cmd: list[str], env: dict | None = None) -> None:
 
 
 def stage_collect() -> None:
-    """Pull incremental weather + air quality from data.gov.sg APIs."""
+    """Pull weather/air quality (if API key), then automate URTI from CDA PDFs.
+
+    Weather may be skipped when DATA_GOV_SG_API_KEY is missing so URTI sync
+    still works from the Streamlit Update button.
+    """
     bootstrap_days = os.environ.get("COLLECT_BOOTSTRAP_DAYS", "14")
-    run(
-        [
-            sys.executable,
-            str(SRC / "incremental_weather_air_quality.py"),
-            "--bootstrap-days",
-            str(bootstrap_days),
-        ]
+    api_key = (os.environ.get("DATA_GOV_SG_API_KEY") or "").strip()
+    skip_weather = os.environ.get("COLLECT_SKIP_WEATHER", "").lower() in (
+        "1",
+        "true",
+        "yes",
     )
+    if skip_weather or not api_key or api_key in {"replace_me", "your_key_here"}:
+        print(
+            "Skipping weather/air-quality collect "
+            "(no usable DATA_GOV_SG_API_KEY or COLLECT_SKIP_WEATHER set).",
+            flush=True,
+        )
+    else:
+        run(
+            [
+                sys.executable,
+                str(SRC / "incremental_weather_air_quality.py"),
+                "--bootstrap-days",
+                str(bootstrap_days),
+            ]
+        )
+    # Latest bulletins only by default; set URTI_MAX_WEEKS=0 for full year backfill.
+    max_weeks = os.environ.get("URTI_MAX_WEEKS", "8")
+    urti_cmd = [sys.executable, str(SRC / "fetch_urti_bulletin.py")]
+    if max_weeks not in ("0", "", "all"):
+        urti_cmd.extend(["--max-weeks", str(max_weeks)])
+    if os.environ.get("URTI_REFRESH", "").lower() in ("1", "true", "yes"):
+        urti_cmd.append("--refresh")
+    run(urti_cmd)
 
 
 def stage_features() -> None:
-    """Build weekly master + Thursday forecast input from raw data."""
+    """Steps 4–5: historical weekly master + Thursday forecast input from raw."""
     run([sys.executable, str(SRC / "create_weekly_master_from_raw.py")])
     run([sys.executable, str(SRC / "prepare_weekly_forecast_input.py")])
-
 
 def stage_train() -> None:
     """Ingest split features, transform, train/select model into artifacts/."""

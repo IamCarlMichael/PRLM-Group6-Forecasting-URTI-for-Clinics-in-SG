@@ -1,4 +1,4 @@
-"""Read and safely add manually reported weekly URTI attendance."""
+"""Read and safely add weekly URTI attendance (manual CLI or bulletin scraper)."""
 from __future__ import annotations
 
 import argparse
@@ -23,11 +23,20 @@ def parse_week_date(value: str) -> date:
         return datetime.strptime(value, "%d/%m/%Y").date()
 
 
-def load_weekly_urti(path: Path) -> dict[date, dict]:
+def load_weekly_urti(path: Path, *, allow_empty: bool = False) -> dict[date, dict]:
+    if not path.exists():
+        if allow_empty:
+            return {}
+        raise FileNotFoundError(f"URTI database not found: {path}")
     result = {}
     seen_epi = set()
     with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
+        # Brand-new file with header only.
+        if reader.fieldnames is None:
+            if allow_empty:
+                return {}
+            raise ValueError("URTI database is empty")
         missing = set(COLUMNS) - set(reader.fieldnames or [])
         if missing:
             raise ValueError(f"URTI database missing columns: {', '.join(sorted(missing))}")
@@ -47,53 +56,122 @@ def load_weekly_urti(path: Path) -> dict[date, dict]:
             if start in result or (year, week) in seen_epi:
                 raise ValueError(f"Duplicate URTI week on row {line}")
             seen_epi.add((year, week))
-            result[start] = {"year": year, "week": week, "start_date": start,
-                             "end_date": end, "value": value}
-    if not result:
+            result[start] = {
+                "year": year,
+                "week": week,
+                "start_date": start,
+                "end_date": end,
+                "value": value,
+            }
+    if not result and not allow_empty:
         raise ValueError("URTI database is empty")
     return result
+
+
+def _write_weeks(path: Path, weeks: dict[date, dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {
+            "year": v["year"],
+            "epi_week": v["week"],
+            "week_start": v["start_date"].isoformat(),
+            "week_end": v["end_date"].isoformat(),
+            "urti_attendance_daily_avg": format(v["value"], ".15g"),
+        }
+        for _, v in sorted(weeks.items())
+    ]
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            newline="",
+            encoding="utf-8",
+            dir=path.parent,
+            suffix=".tmp",
+            delete=False,
+        ) as stream:
+            temp = Path(stream.name)
+            writer = csv.DictWriter(stream, fieldnames=COLUMNS)
+            writer.writeheader()
+            writer.writerows(rows)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp and temp.exists():
+            temp.unlink()
+
+
+def upsert_week(
+    path: Path,
+    year: int,
+    epi_week: int,
+    week_start: date,
+    attendance: float,
+    *,
+    allow_update: bool = True,
+) -> str:
+    """Insert or update one URTI week. Returns inserted|updated|unchanged."""
+    import incremental_weather_air_quality as updater
+
+    with updater.exclusive_run():
+        weeks = load_weekly_urti(path, allow_empty=True)
+        if week_start.weekday() != 6 or not 1 <= epi_week <= 53:
+            raise ValueError("Week must begin on Sunday and epi week must be 1–53")
+        if not math.isfinite(attendance) or attendance <= 0:
+            raise ValueError("Attendance must be a positive, finite number")
+
+        existing = weeks.get(week_start)
+        if existing:
+            if (existing["year"], existing["week"], existing["value"]) == (
+                year,
+                epi_week,
+                attendance,
+            ):
+                return "unchanged"
+            if existing["year"] != year or existing["week"] != epi_week:
+                raise ValueError(
+                    f"Conflicting epi-week identity for {week_start}; no change made"
+                )
+            if not allow_update:
+                raise ValueError(
+                    f"Conflicting attendance already exists for {week_start}; no change made"
+                )
+            weeks[week_start] = {
+                "year": year,
+                "week": epi_week,
+                "start_date": week_start,
+                "end_date": week_start + timedelta(days=6),
+                "value": attendance,
+            }
+            _write_weeks(path, weeks)
+            return "updated"
+
+        if any((entry["year"], entry["week"]) == (year, epi_week) for entry in weeks.values()):
+            raise ValueError(
+                f"Epi week {year}-{epi_week} already exists with different dates"
+            )
+        weeks[week_start] = {
+            "year": year,
+            "week": epi_week,
+            "start_date": week_start,
+            "end_date": week_start + timedelta(days=6),
+            "value": attendance,
+        }
+        _write_weeks(path, weeks)
+        return "inserted"
 
 
 def add_week(path: Path, year: int, epi_week: int, week_start: date, attendance: float) -> bool:
     """Insert one entry; return False for an identical existing week.
 
-    Existing conflicting entries are never silently overwritten. The same
-    process lock as the data updater protects this write on a single host.
+    Conflicting attendance values raise unless identical. Prefer upsert_week for
+    automated bulletin sync that may revise provisional numbers.
     """
-    import incremental_weather_air_quality as updater
-    with updater.exclusive_run():
-        weeks = load_weekly_urti(path)
-        if week_start.weekday() != 6 or not 1 <= epi_week <= 53:
-            raise ValueError("Week must begin on Sunday and epi week must be 1–53")
-        if not math.isfinite(attendance) or attendance <= 0:
-            raise ValueError("Attendance must be a positive, finite number")
-        existing = weeks.get(week_start)
-        if existing:
-            if (existing["year"], existing["week"], existing["value"]) == (year, epi_week, attendance):
-                return False
-            raise ValueError(f"Conflicting entry already exists for {week_start}; no change made")
-        if any((entry["year"], entry["week"]) == (year, epi_week) for entry in weeks.values()):
-            raise ValueError(f"Epi week {year}-{epi_week} already exists with different dates")
-        weeks[week_start] = {"year": year, "week": epi_week, "start_date": week_start,
-                             "end_date": week_start + timedelta(days=6), "value": attendance}
-        rows = [{"year": v["year"], "epi_week": v["week"], "week_start": v["start_date"].isoformat(),
-                 "week_end": v["end_date"].isoformat(), "urti_attendance_daily_avg": format(v["value"], ".15g")}
-                for _, v in sorted(weeks.items())]
-        temp = None
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", newline="", encoding="utf-8", dir=path.parent,
-                                             suffix=".tmp", delete=False) as stream:
-                temp = Path(stream.name)
-                writer = csv.DictWriter(stream, fieldnames=COLUMNS)
-                writer.writeheader()
-                writer.writerows(rows)
-                stream.flush()
-                os.fsync(stream.fileno())
-            os.replace(temp, path)
-        finally:
-            if temp and temp.exists():
-                temp.unlink()
-    return True
+    status = upsert_week(
+        path, year, epi_week, week_start, attendance, allow_update=False
+    )
+    return status == "inserted"
 
 
 def main():

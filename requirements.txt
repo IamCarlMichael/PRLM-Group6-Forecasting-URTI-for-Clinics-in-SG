@@ -14,4 +14,5 @@ ipython
 prometheus_client
 evidently==0.4.40
 streamlit
+pypdf>=4.0
 -e .
