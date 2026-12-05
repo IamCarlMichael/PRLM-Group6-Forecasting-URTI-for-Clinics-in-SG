@@ -157,7 +157,15 @@ def main() -> None:
         st.stop()
 
     feature_cols = registry["feature_cols"]
-    model_names = list(registry["models"].keys())
+    production_model = registry.get("production_model") or (
+        "GBM" if "GBM" in registry.get("models", {}) else next(iter(registry["models"]))
+    )
+    if production_model not in registry["models"]:
+        st.error(
+            f"Production model `{production_model}` missing from registry. "
+            "Run `docker compose --profile train-models run --rm train-models`."
+        )
+        st.stop()
 
     # --- Controls ---
     import os
@@ -214,8 +222,7 @@ def main() -> None:
     with d3:
         st.text_input("End", value=fmt_day(selected_end), disabled=True)
 
-    selected = st.radio("Model", model_names, horizontal=True)
-    compare = st.checkbox("Compare with the other model", value=False)
+    st.caption(f"Production model: **{production_model}** (GBM only)")
 
     row = history.loc[
         history["target_week_start_date"].dt.date == selected_start
@@ -233,7 +240,7 @@ def main() -> None:
     )
 
     # --- Prediction ---
-    model = load_model(registry["models"][selected]["path"])
+    model = load_model(registry["models"][production_model]["path"])
     pred_pct = predict_row(model, feature_cols, row)
     pred_attendees = cda_attendance * (1.0 + pred_pct / 100.0)
     delta_label = f"{pred_pct:+.1f}%"
@@ -255,30 +262,8 @@ def main() -> None:
 
     st.caption(
         f"Issue date: {pd.Timestamp(row['forecast_issue_date']).date().isoformat()} · "
-        f"Model: **{selected}** · Target: `{registry['target']}`"
+        f"Model: **{production_model}** · Target: `{registry['target']}`"
     )
-
-    if compare:
-        other = [n for n in model_names if n != selected][0]
-        other_model = load_model(registry["models"][other]["path"])
-        other_pct = predict_row(other_model, feature_cols, row)
-        other_attendees = cda_attendance * (1.0 + other_pct / 100.0)
-        st.write(
-            pd.DataFrame(
-                [
-                    {
-                        "model": selected,
-                        "pred_pct_change": round(pred_pct, 2),
-                        "pred_attendees": round(pred_attendees, 1),
-                    },
-                    {
-                        "model": other,
-                        "pred_pct_change": round(other_pct, 2),
-                        "pred_attendees": round(other_attendees, 1),
-                    },
-                ]
-            )
-        )
 
     with st.expander("Model validation / test metrics"):
         metrics_df = pd.DataFrame(
