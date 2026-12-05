@@ -76,26 +76,21 @@ def load_history() -> pd.DataFrame:
     )
 
 
-def run_weather_update() -> tuple[bool, str]:
+def run_data_sync() -> tuple[bool, str]:
+    """Same Update button: weather/air-quality (if API key) + CDA URTI bulletin sync."""
     import os
 
     api_key = (os.getenv("DATA_GOV_SG_API_KEY") or "").strip()
-    if not api_key or api_key in {"replace_me", "your_key_here"}:
-        return (
-            False,
-            "Missing DATA_GOV_SG_API_KEY. Create a `.env` file in the project root "
-            "(copy from `.env.example`), set your data.gov.sg key, then recreate Streamlit:\n\n"
-            "```bash\n"
-            "cp .env.example .env\n"
-            "# edit .env and set DATA_GOV_SG_API_KEY=...\n"
-            "docker compose up -d --force-recreate streamlit\n"
-            "```",
-        )
+    api_ready = bool(api_key) and api_key not in {"replace_me", "your_key_here"}
 
     env = os.environ.copy()
     env["PYTHONPATH"] = f"{ROOT / 'src'}:{ROOT}" + (
         f":{env['PYTHONPATH']}" if env.get("PYTHONPATH") else ""
     )
+    # Keep URTI runnable even without a data.gov.sg key.
+    if not api_ready:
+        env["COLLECT_SKIP_WEATHER"] = "1"
+
     try:
         result = subprocess.run(
             [sys.executable, "-m", "src.pipeline.run_local_pipeline", "--stage", "collect"],
@@ -107,19 +102,25 @@ def run_weather_update() -> tuple[bool, str]:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return False, "Weather update timed out after 15 minutes."
+        return False, "Data sync timed out after 15 minutes."
     except Exception as exc:  # noqa: BLE001
-        return False, f"Weather update failed to start: {exc}"
-
-    if result.returncode == 0:
-        return True, "Weather / air-quality data updated from data.gov.sg APIs."
+        return False, f"Data sync failed to start: {exc}"
 
     combined = f"{result.stdout or ''}\n{result.stderr or ''}"
-    if "DATA_GOV_SG_API_KEY" in combined:
-        return False, "DATA_GOV_SG_API_KEY is missing or invalid in the container environment."
-    # Keep UI readable: show only the last meaningful lines
     lines = [ln for ln in combined.strip().splitlines() if ln.strip()]
-    summary = "\n".join(lines[-8:]) if lines else "Unknown collector error."
+    urti_line = next((ln for ln in reversed(lines) if "URTI bulletin sync complete" in ln), "")
+    weather_skipped = any("Skipping weather/air-quality collect" in ln for ln in lines)
+
+    if result.returncode == 0:
+        parts = []
+        if weather_skipped or not api_ready:
+            parts.append("Weather/air-quality skipped (no API key).")
+        else:
+            parts.append("Weather/air-quality updated from data.gov.sg.")
+        parts.append(urti_line or "URTI bulletin sync finished.")
+        return True, " ".join(parts)
+
+    summary = "\n".join(lines[-10:]) if lines else "Unknown collector error."
     return False, summary
 
 
@@ -138,8 +139,8 @@ def main() -> None:
     st.title("Polyclinic Attendance Forecast")
     st.info(
         "Weekly URTI attendance forecast for Singapore polyclinics. "
-        "Update weather/air-quality inputs, choose a model, and view next-week "
-        "predicted % change and attendance level."
+        "Use **Update** to sync weather/air-quality (API) and the latest CDA "
+        "URTI bulletin, then choose a model for next-week predicted % change."
     )
 
     registry = load_registry()
@@ -168,32 +169,30 @@ def main() -> None:
         update = st.button(
             "Update",
             type="primary",
-            help="Pull latest weather / air-quality from APIs",
-            disabled=not api_ready,
+            help="Sync weather/air-quality (needs API key) and CDA URTI bulletin PDFs",
         )
     with c2:
         st.caption(f"Date: **{fmt_day(date.today())} {date.today().year}**")
         if api_ready:
-            st.caption("API key: configured")
+            st.caption("Update: weather + URTI (API key configured)")
         else:
-            st.caption("API key: missing — set `DATA_GOV_SG_API_KEY` in `.env`")
+            st.caption("Update: URTI only — set `DATA_GOV_SG_API_KEY` in `.env` for weather")
 
     if not api_ready:
-        st.warning(
-            "Weather **Update** needs a data.gov.sg API key. "
-            "Copy `.env.example` → `.env`, set `DATA_GOV_SG_API_KEY`, then run "
-            "`docker compose up -d --force-recreate streamlit`."
+        st.info(
+            "No data.gov.sg API key — **Update** will still sync the weekly URTI bulletin. "
+            "Add `DATA_GOV_SG_API_KEY` in `.env` and recreate Streamlit to include weather."
         )
 
     if update:
-        with st.spinner("Updating weather and air-quality data…"):
-            ok, message = run_weather_update()
+        with st.spinner("Syncing weather/air-quality and URTI bulletin…"):
+            ok, message = run_data_sync()
         if ok:
             st.success(message)
             st.cache_data.clear()
         else:
             st.warning(
-                "API update did not complete. Showing forecast from the latest saved features.\n\n"
+                "Data sync did not complete fully. Showing forecast from the latest saved features.\n\n"
                 f"{message}"
             )
 

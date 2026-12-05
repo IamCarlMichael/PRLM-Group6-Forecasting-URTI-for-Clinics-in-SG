@@ -9,16 +9,32 @@ Current focus: **local Docker** with API collection → ingestion → model sele
 - Data flow diagram: [`docs/architecture.html`](docs/architecture.html) / [`docs/architecture.md`](docs/architecture.md)
 - Ops stack (collect → Docker → Grafana/Evidently): [`docs/ops-architecture.md`](docs/ops-architecture.md)
 
-## API collectors in `src/`
+## Data collection → cleaning → features
 
-| Script | Role |
-|--------|------|
-| `fetch_pm25.py` | data.gov.sg PM2.5 API |
-| `fetch_psi.py` | data.gov.sg PSI API |
-| `weather_downloader.py` | data.gov.sg weather APIs |
-| `incremental_weather_air_quality.py` | incremental orchestrator for all APIs |
-| `aggregate_air_quality_daily.py` | hourly → daily aggregation |
-| `urti_weekly_store.py` | manual URTI attendance store (not API) |
+Full sequence (weather/air **daily** API; URTI **weekly** manual): see [`docs/ops-architecture.md`](docs/ops-architecture.md).
+
+| Step | Script | Role |
+|------|--------|------|
+| 1 | `incremental_weather_air_quality.py` | PM2.5 / PSI / weather pull (+ missing log) |
+| 2 | `aggregate_air_quality_daily.py` | Hourly → daily (runs inside step 1) |
+| 3 | `fetch_urti_bulletin.py` | **Automated** CDA weekly PDF scrape → `urti_weekly.csv` |
+| 4 | `create_weekly_master_from_raw.py` | Historical labelled weekly master |
+| 5 | `prepare_weekly_forecast_input.py` | Thursday forecast feature row |
+
+Helpers: `fetch_pm25.py`, `fetch_psi.py`, `weather_downloader.py`, `urti_weekly_store.py` (CSV validate/upsert), `create_master_features_daily.py`, `weekly_phv2_create_master_features.py`.
+
+URTI collect is included in `--stage collect` / the scheduler.
+
+```bash
+# latest 8 weeks (default)
+PYTHONPATH=src python3 src/fetch_urti_bulletin.py
+
+# full index backfill (all listed weeks)
+PYTHONPATH=src python3 src/fetch_urti_bulletin.py --max-weeks 0
+```
+
+Optional env: `URTI_MAX_WEEKS` (default 8; `0`/`all` = all), `URTI_REFRESH=1` to re-parse known weeks.  
+Note: a few older CDA PDF assets (e.g. early 2025) may return CDN **403**; newer weeks sync normally.
 
 ## Project Structure
 
