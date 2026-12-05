@@ -1,0 +1,200 @@
+services:
+  app:
+    build: .
+    image: ${ECR_REGISTRY:-811844703388.dkr.ecr.ap-southeast-2.amazonaws.com}/urti-forecasting:${IMAGE_TAG:-latest}
+    container_name: urti-forecasting
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./notebook:/app/notebook
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./reports:/app/reports
+    environment:
+      - FLASK_ENV=development
+      - PYTHONPATH=/app/src:/app
+      - DATA_GOV_SG_API_KEY=${DATA_GOV_SG_API_KEY:-}
+    restart: unless-stopped
+
+  streamlit:
+    image: ${ECR_REGISTRY:-811844703388.dkr.ecr.ap-southeast-2.amazonaws.com}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-streamlit
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./streamlit_app.py:/app/streamlit_app.py:ro
+      - ./src:/app/src:ro
+      - ./config:/app/config:ro
+      - ./artifacts:/app/artifacts
+      - ./notebook:/app/notebook
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+    environment:
+      - PYTHONPATH=/app/src:/app
+      - DATA_GOV_SG_API_KEY=${DATA_GOV_SG_API_KEY:-}
+      - COLLECT_BOOTSTRAP_DAYS=${COLLECT_BOOTSTRAP_DAYS:-14}
+    command:
+      [
+        "streamlit",
+        "run",
+        "streamlit_app.py",
+        "--server.port=8501",
+        "--server.address=0.0.0.0",
+      ]
+    restart: unless-stopped
+
+  collect-scheduler:
+    image: ${ECR_REGISTRY:-811844703388.dkr.ecr.ap-southeast-2.amazonaws.com}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-collect-scheduler
+    environment:
+      - PYTHONPATH=/app/src:/app
+      - DATA_GOV_SG_API_KEY=${DATA_GOV_SG_API_KEY}
+      - COLLECT_INTERVAL_SECONDS=${COLLECT_INTERVAL_SECONDS:-86400}
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./monitoring/collect_loop.sh:/app/monitoring/collect_loop.sh:ro
+    command: ["bash", "/app/monitoring/collect_loop.sh"]
+    profiles: ["scheduler"]
+    restart: unless-stopped
+
+  collect:
+    image: ${ECR_REGISTRY}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-collect
+    environment:
+      - PYTHONPATH=/app/src:/app
+      - DATA_GOV_SG_API_KEY=${DATA_GOV_SG_API_KEY}
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: ["python3", "-m", "src.pipeline.run_local_pipeline", "--stage", "collect"]
+    profiles: ["collect"]
+
+  pipeline:
+    image: ${ECR_REGISTRY}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-pipeline
+    environment:
+      - PYTHONPATH=/app/src:/app
+      - DATA_GOV_SG_API_KEY=${DATA_GOV_SG_API_KEY:-}
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./notebook:/app/notebook
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./reports:/app/reports
+    command:
+      [
+        "python3",
+        "-m",
+        "src.pipeline.run_local_pipeline",
+        "--stage",
+        "all",
+        "--skip-collect",
+      ]
+    profiles: ["pipeline"]
+
+  train:
+    image: ${ECR_REGISTRY:-811844703388.dkr.ecr.ap-southeast-2.amazonaws.com}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-train
+    environment:
+      - PYTHONPATH=/app/src:/app
+    volumes:
+      - ./artifacts:/app/artifacts
+      - ./notebook:/app/notebook
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+    command: ["python3", "-m", "src.pipeline.run_local_pipeline", "--stage", "train"]
+    profiles: ["train"]
+
+  train-models:
+    image: ${ECR_REGISTRY:-811844703388.dkr.ecr.ap-southeast-2.amazonaws.com}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-train-models
+    environment:
+      - PYTHONPATH=/app/src:/app
+    volumes:
+      - ./notebook:/app/notebook
+      - ./data:/app/data
+      - ./models:/app/models
+      - ./logs:/app/logs
+    command: ["python3", "-m", "src.components.train_two_models"]
+    profiles: ["train-models"]
+
+  evidently:
+    image: ${ECR_REGISTRY:-811844703388.dkr.ecr.ap-southeast-2.amazonaws.com}/urti-forecasting:${IMAGE_TAG:-latest}
+    build: .
+    container_name: urti-evidently
+    environment:
+      - PYTHONPATH=/app/src:/app
+    volumes:
+      - ./data:/app/data
+      - ./notebook:/app/notebook
+      - ./reports:/app/reports
+    working_dir: /app
+    command:
+      [
+        "bash",
+        "-lc",
+        "python3 monitoring/evidently/run_evidently.py && python3 -m http.server 8085 --directory reports/evidently",
+      ]
+    ports:
+      - "8085:8085"
+    profiles: ["monitor"]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: urti-prometheus
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
+      - cadvisor
+    restart: unless-stopped
+
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    container_name: urti-cadvisor
+    privileged: true
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    ports:
+      - "8081:8080"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: urti-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+volumes:
+  grafana-data:
