@@ -62,7 +62,7 @@ jobs:
           IMAGE_TAG: latest
         uses: docker/build-push-action@v5
         with:
-          context: ./server
+          context: ./
           push: true
           tags: |
             ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
