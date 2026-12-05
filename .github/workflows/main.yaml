@@ -90,14 +90,25 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Copy docker-compose to EC2
-        uses: appleboy/scp-action@v0.1.7
+      - name: Clone or Pull Repo onto EC2
+        uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: docker-compose.prod.yml
-          target: /home/ubuntu/prml-project/
+          script: |
+            # 1. Define your target directory (uses your exact repo name automatically)
+            TARGET_DIR="/home/ubuntu/prml-project/${{ github.event.repository.name }}"
+            REPO_URL="git@github.com:${{ secrets.GIT_REPOSITORY }}.git"
+
+            if [ ! -d "$TARGET_DIR" ]; then
+              git clone "$REPO_URL" "$TARGET_DIR"
+            fi
+
+            cd "$TARGET_DIR"
+            git fetch origin main
+            git reset --hard origin/main
+            git clean -fd
 
       - name: Deploy to EC2
         uses: appleboy/ssh-action@v1
@@ -111,7 +122,7 @@ jobs:
               docker login --username AWS --password-stdin \
               ${{ steps.login-ecr.outputs.registry }}
 
-            cd /home/ubuntu/prml-project
+            cd /home/ubuntu/prml-project/${{ secrets.GIT_REPOSITORY_NAME }}
 
             export ECR_REGISTRY=${{ steps.login-ecr.outputs.registry }}
             export IMAGE_TAG=${{ github.sha }}
