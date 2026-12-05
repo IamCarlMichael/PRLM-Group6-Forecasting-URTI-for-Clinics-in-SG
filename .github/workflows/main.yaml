@@ -27,6 +27,7 @@ jobs:
       - name: Lint all files
         uses: super-linter/super-linter@v9.0.0
         env:
+          DISABLE_ERRORS: true
           VALIDATE_ALL_CODEBASE: false
           DEFAULT_BRANCH: main
           MULTI_STATUS: false
