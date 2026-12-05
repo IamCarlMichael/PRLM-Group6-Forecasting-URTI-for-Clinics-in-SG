@@ -97,7 +97,6 @@ jobs:
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            # 1. Define your target directory (uses your exact repo name automatically)
             TARGET_DIR="/home/ubuntu/prml-project/${{ github.event.repository.name }}"
             REPO_URL="https://github.com/${{ secrets.GIT_REPOSITORY }}.git"
 

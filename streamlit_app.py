@@ -135,7 +135,7 @@ def main() -> None:
         layout="centered",
     )
 
-    st.title("Polyclinic Attendance Forecast")
+    st.title("Tampines Polyclinic Attendance Forecast")
     st.info(
         "Weekly URTI attendance forecast for Singapore polyclinics. "
         "Update weather/air-quality inputs, choose a model, and view next-week "
