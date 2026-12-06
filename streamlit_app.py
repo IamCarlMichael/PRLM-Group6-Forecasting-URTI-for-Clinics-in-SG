@@ -141,17 +141,28 @@ def run_data_sync() -> tuple[bool, str]:
     lines = [ln for ln in combined.strip().splitlines() if ln.strip()]
     urti_line = next((ln for ln in reversed(lines) if "URTI bulletin sync complete" in ln), "")
     weather_skipped = any("Skipping weather/air-quality collect" in ln for ln in lines)
+    weather_failed = any(
+        "weather/air-quality collect failed" in ln
+        or "Collect finished with weather/air-quality errors" in ln
+        or "Update stopped:" in ln
+        for ln in lines
+    )
 
     if result.returncode == 0:
         parts = []
         if weather_skipped or not api_ready:
             parts.append("Weather/air-quality skipped (no API key).")
+        elif weather_failed:
+            parts.append(
+                "Weather/air-quality failed (check API key / data.gov.sg); "
+                "URTI sync still ran."
+            )
         else:
             parts.append("Weather/air-quality updated from data.gov.sg.")
         parts.append(urti_line or "URTI bulletin sync finished.")
         return True, " ".join(parts)
 
-    summary = "\n".join(lines[-10:]) if lines else "Unknown collector error."
+    summary = "\n".join(lines[-12:]) if lines else "Unknown collector error."
     return False, summary
 
 
