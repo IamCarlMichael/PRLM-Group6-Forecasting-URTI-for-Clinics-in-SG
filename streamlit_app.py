@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 from src.gbm_from_scratch import GradientBoostingRegressor  # noqa: F401
 
 REGISTRY_PATH = ROOT / "models" / "model_registry.json"
+URTI_WEEKLY_PATH = ROOT / "data" / "raw" / "urti-attendance" / "urti_weekly.csv"
 SPLIT_CANDIDATES = [
     ROOT / "data" / "split-data",
     ROOT / "notebook" / "data",
@@ -82,6 +83,28 @@ def load_history() -> pd.DataFrame:
         .sort_values("target_week_start_date")
         .reset_index(drop=True)
     )
+
+
+def latest_urti_bulletin() -> dict | None:
+    """Latest row from scraped CDA URTI weekly CSV (Sun–Sat epi week)."""
+    if not URTI_WEEKLY_PATH.exists():
+        return None
+    try:
+        df = pd.read_csv(URTI_WEEKLY_PATH, parse_dates=["week_start", "week_end"])
+    except Exception:  # noqa: BLE001
+        return None
+    if df.empty:
+        return None
+    row = df.sort_values("week_start").iloc[-1]
+    start = pd.Timestamp(row["week_start"]).date()
+    end = pd.Timestamp(row["week_end"]).date()
+    return {
+        "year": int(row["year"]),
+        "epi_week": int(row["epi_week"]),
+        "week_start": start,
+        "week_end": end,
+        "attendance": float(row["urti_attendance_daily_avg"]),
+    }
 
 
 def run_data_sync() -> tuple[bool, str]:
@@ -213,12 +236,26 @@ def main() -> None:
                 f"{message}"
             )
 
-    week_options = history["target_week_start_date"].dt.date.tolist()
-    default_idx = len(week_options) - 1
+    latest_urti = latest_urti_bulletin()
+    if latest_urti is not None:
+        st.caption(
+            "Latest CDA URTI bulletin on disk: "
+            f"**{latest_urti['year']}-W{latest_urti['epi_week']:02d}** "
+            f"({fmt_range(latest_urti['week_start'], latest_urti['week_end'])}) · "
+            f"avg **{latest_urti['attendance']:,.0f}**"
+        )
+    else:
+        st.caption("No `urti_weekly.csv` yet — click **Update** to sync CDA bulletins.")
+
+    # Latest prediction week first (descending).
+    week_options = sorted(
+        history["target_week_start_date"].dt.date.unique().tolist(),
+        reverse=True,
+    )
     selected_start = st.selectbox(
-        "Prediction week (Sun–Sat)",
+        "Prediction week (Sun–Sat) — latest first",
         options=week_options,
-        index=default_idx,
+        index=0,
         format_func=lambda d: fmt_range(d, d + timedelta(days=6)),
     )
     selected_end = selected_start + timedelta(days=6)
