@@ -103,6 +103,24 @@ def stage_collect() -> None:
     if os.environ.get("URTI_REFRESH", "").lower() in ("1", "true", "yes"):
         urti_cmd.append("--refresh")
     run(urti_cmd)
+    # Refresh live Thursday forecast-input rows so Streamlit can show weeks
+    # beyond the frozen train/val/test split (uses latest URTI + env on disk).
+    live_rc = run(
+        [
+            sys.executable,
+            str(SRC / "prepare_weekly_forecast_input.py"),
+            "--sync-recent",
+            "--max-issues",
+            os.environ.get("LIVE_FORECAST_MAX_ISSUES", "8"),
+        ],
+        check=False,
+    )
+    if live_rc != 0:
+        print(
+            "WARNING: live forecast-input sync did not save new rows "
+            "(missing holidays CSV, URTI lag, or weather days 1–3).",
+            flush=True,
+        )
     if not weather_ok:
         # URTI succeeded; surface weather failure without aborting URTI.
         print(
