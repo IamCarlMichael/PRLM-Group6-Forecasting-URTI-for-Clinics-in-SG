@@ -27,11 +27,19 @@ PREFIX = "weekly_phv2_final"
 ID_COLS = ["forecast_issue_date", "target_week_start_date"]
 
 
-def fmt_day(d: date) -> str:
-    return d.strftime("%-d %b") if sys.platform != "win32" else d.strftime("%d %b")
+def fmt_day(d: date, *, with_year: bool = True) -> str:
+    """Display calendar day; include year by default so weeks are not misread across years."""
+    if sys.platform != "win32":
+        return d.strftime("%-d %b %Y") if with_year else d.strftime("%-d %b")
+    return d.strftime("%d %b %Y") if with_year else d.strftime("%d %b")
 
 
 def fmt_range(start: date, end: date) -> str:
+    """Sun–Sat (or any) range with year(s) always shown."""
+    if start.year == end.year:
+        # "3 Dec – 9 Dec 2023"
+        left = fmt_day(start, with_year=False)
+        return f"{left} – {fmt_day(end)}"
     return f"{fmt_day(start)} – {fmt_day(end)}"
 
 
@@ -181,7 +189,7 @@ def main() -> None:
             help="Sync weather/air-quality (needs API key) and CDA URTI bulletin PDFs",
         )
     with c2:
-        st.caption(f"Date: **{fmt_day(date.today())} {date.today().year}**")
+        st.caption(f"Date: **{fmt_day(date.today())}**")
         if api_ready:
             st.caption("Update: weather + URTI (API key configured)")
         else:
@@ -208,20 +216,20 @@ def main() -> None:
     week_options = history["target_week_start_date"].dt.date.tolist()
     default_idx = len(week_options) - 1
     selected_start = st.selectbox(
-        "Prediction week",
+        "Prediction week (Sun–Sat)",
         options=week_options,
         index=default_idx,
-        format_func=lambda d: f"{fmt_day(d)} to {fmt_day(d + timedelta(days=6))}",
+        format_func=lambda d: fmt_range(d, d + timedelta(days=6)),
     )
     selected_end = selected_start + timedelta(days=6)
 
     d1, d2, d3 = st.columns([1, 0.2, 1])
     with d1:
-        st.text_input("Start", value=fmt_day(selected_start), disabled=True)
+        st.text_input("Start (Sun)", value=fmt_day(selected_start), disabled=True)
     with d2:
         st.markdown("<div style='text-align:center;padding-top:1.7rem'>to</div>", unsafe_allow_html=True)
     with d3:
-        st.text_input("End", value=fmt_day(selected_end), disabled=True)
+        st.text_input("End (Sat)", value=fmt_day(selected_end), disabled=True)
 
     st.caption(f"Production model: **{production_model}**")
 
@@ -261,8 +269,9 @@ def main() -> None:
             delta=f"{pred_attendees - cda_attendance:+,.0f}",
         )
 
+    issue = pd.Timestamp(row["forecast_issue_date"]).date()
     st.caption(
-        f"Issue date: {pd.Timestamp(row['forecast_issue_date']).date().isoformat()} · "
+        f"Forecast issue (Thu): **{fmt_day(issue)}** · "
         f"Model: **{production_model}** · Target: `{registry['target']}`"
     )
 
