@@ -20,12 +20,14 @@ from src.gbm_from_scratch import GradientBoostingRegressor  # noqa: F401
 
 REGISTRY_PATH = ROOT / "models" / "model_registry.json"
 URTI_WEEKLY_PATH = ROOT / "data" / "raw" / "urti-attendance" / "urti_weekly.csv"
+FORECAST_INPUT_DIR = ROOT / "data" / "processed-master-weekly" / "forecast-inputs"
 SPLIT_CANDIDATES = [
     ROOT / "data" / "split-data",
     ROOT / "notebook" / "data",
 ]
 PREFIX = "weekly_phv2_final"
 ID_COLS = ["forecast_issue_date", "target_week_start_date"]
+TARGET_COL = "target_pct_change_vs_l7d"
 
 
 def fmt_day(d: date, *, with_year: bool = True) -> str:
@@ -57,32 +59,77 @@ def load_model(path: str):
         return pickle.load(f)
 
 
+def _actual_pct_from_urti(target_start: date, lag_avg: float) -> float | None:
+    """If target-week URTI is on disk, return actual % change vs lag."""
+    if not URTI_WEEKLY_PATH.exists() or lag_avg == 0:
+        return None
+    try:
+        urti = pd.read_csv(URTI_WEEKLY_PATH, parse_dates=["week_start"])
+    except Exception:  # noqa: BLE001
+        return None
+    match = urti.loc[urti["week_start"].dt.date == target_start]
+    if match.empty:
+        return None
+    actual = float(match.iloc[-1]["urti_attendance_daily_avg"])
+    return (actual / float(lag_avg) - 1.0) * 100.0
+
+
+def _load_live_forecast_frames(feature_cols: list[str] | None = None) -> list[pd.DataFrame]:
+    """Load forecast_input_*.csv rows built after Update / --sync-recent."""
+    if not FORECAST_INPUT_DIR.exists():
+        return []
+    frames: list[pd.DataFrame] = []
+    for path in sorted(FORECAST_INPUT_DIR.glob("forecast_input_*.csv")):
+        try:
+            df = pd.read_csv(path, parse_dates=ID_COLS)
+        except Exception:  # noqa: BLE001
+            continue
+        if df.empty:
+            continue
+        df["source"] = "live"
+        # Attach actual target when that Sun–Sat URTI bulletin already exists.
+        actuals = []
+        for _, row in df.iterrows():
+            target_start = pd.Timestamp(row["target_week_start_date"]).date()
+            lag = float(row.get("urti_lag_1w_avg", 0.0))
+            actuals.append(_actual_pct_from_urti(target_start, lag))
+        df[TARGET_COL] = actuals
+        frames.append(df)
+    return frames
+
+
 @st.cache_data
 def load_history() -> pd.DataFrame:
     split_dir = next(
         (p for p in SPLIT_CANDIDATES if (p / f"{PREFIX}_train_features.csv").exists()),
         None,
     )
-    if split_dir is None:
-        return pd.DataFrame()
+    frames: list[pd.DataFrame] = []
+    if split_dir is not None:
+        for name in ("train", "validation", "test"):
+            feat_path = split_dir / f"{PREFIX}_{name}_features.csv"
+            targ_path = split_dir / f"{PREFIX}_{name}_targets.csv"
+            if not feat_path.exists() or not targ_path.exists():
+                continue
+            feat = pd.read_csv(feat_path, parse_dates=ID_COLS)
+            targ = pd.read_csv(targ_path, parse_dates=ID_COLS)
+            merged = feat.merge(targ, on=ID_COLS, how="inner", validate="one_to_one")
+            merged["source"] = name
+            frames.append(merged)
 
-    frames = []
-    for name in ("train", "validation", "test"):
-        feat_path = split_dir / f"{PREFIX}_{name}_features.csv"
-        targ_path = split_dir / f"{PREFIX}_{name}_targets.csv"
-        if not feat_path.exists() or not targ_path.exists():
-            continue
-        feat = pd.read_csv(feat_path, parse_dates=ID_COLS)
-        targ = pd.read_csv(targ_path, parse_dates=ID_COLS)
-        frames.append(feat.merge(targ, on=ID_COLS, how="inner", validate="one_to_one"))
+    frames.extend(_load_live_forecast_frames())
     if not frames:
         return pd.DataFrame()
-    return (
-        pd.concat(frames, ignore_index=True)
+
+    history = (
+        pd.concat(frames, ignore_index=True, sort=False)
         .drop_duplicates(subset=ID_COLS, keep="last")
         .sort_values("target_week_start_date")
         .reset_index(drop=True)
     )
+    if "source" not in history.columns:
+        history["source"] = "split"
+    return history
 
 
 def latest_urti_bulletin() -> dict | None:
@@ -140,18 +187,36 @@ def run_data_sync() -> tuple[bool, str]:
     combined = f"{result.stdout or ''}\n{result.stderr or ''}"
     lines = [ln for ln in combined.strip().splitlines() if ln.strip()]
     urti_line = next((ln for ln in reversed(lines) if "URTI bulletin sync complete" in ln), "")
+    live_line = next((ln for ln in reversed(lines) if "Live forecast sync:" in ln), "")
     weather_skipped = any("Skipping weather/air-quality collect" in ln for ln in lines)
+    weather_failed = any(
+        "weather/air-quality collect failed" in ln
+        or "Collect finished with weather/air-quality errors" in ln
+        or "Update stopped:" in ln
+        for ln in lines
+    )
 
     if result.returncode == 0:
         parts = []
         if weather_skipped or not api_ready:
             parts.append("Weather/air-quality skipped (no API key).")
+        elif weather_failed:
+            parts.append(
+                "Weather/air-quality failed (check API key / data.gov.sg); "
+                "URTI sync still ran."
+            )
         else:
             parts.append("Weather/air-quality updated from data.gov.sg.")
         parts.append(urti_line or "URTI bulletin sync finished.")
+        if live_line:
+            parts.append(live_line)
+        elif any("live forecast-input sync did not save" in ln for ln in lines):
+            parts.append(
+                "Live forecast weeks not refreshed (need holidays CSV + weather days 1–3)."
+            )
         return True, " ".join(parts)
 
-    summary = "\n".join(lines[-10:]) if lines else "Unknown collector error."
+    summary = "\n".join(lines[-12:]) if lines else "Unknown collector error."
     return False, summary
 
 
@@ -225,11 +290,12 @@ def main() -> None:
         )
 
     if update:
-        with st.spinner("Syncing weather/air-quality and URTI bulletin…"):
+        with st.spinner("Syncing weather/air-quality, URTI bulletin, and live forecast weeks…"):
             ok, message = run_data_sync()
         if ok:
             st.success(message)
             st.cache_data.clear()
+            history = load_history()
         else:
             st.warning(
                 "Data sync did not complete fully. Showing forecast from the latest saved features.\n\n"
@@ -247,16 +313,28 @@ def main() -> None:
     else:
         st.caption("No `urti_weekly.csv` yet — click **Update** to sync CDA bulletins.")
 
-    # Latest prediction week first (descending).
-    week_options = sorted(
-        history["target_week_start_date"].dt.date.unique().tolist(),
-        reverse=True,
+    # Latest prediction week first (descending). Live rows come from forecast-inputs/.
+    week_meta = (
+        history.assign(_start=history["target_week_start_date"].dt.date)
+        .sort_values(["_start", "forecast_issue_date"])
+        .drop_duplicates(subset=["_start"], keep="last")
     )
+    week_options = sorted(week_meta["_start"].tolist(), reverse=True)
+    source_by_week = {
+        row["_start"]: str(row.get("source", "split"))
+        for _, row in week_meta.iterrows()
+    }
+
+    def _week_label(d: date) -> str:
+        tag = source_by_week.get(d, "")
+        suffix = " · live" if tag == "live" else ""
+        return f"{fmt_range(d, d + timedelta(days=6))}{suffix}"
+
     selected_start = st.selectbox(
         "Prediction week (Sun–Sat) — latest first",
         options=week_options,
         index=0,
-        format_func=lambda d: fmt_range(d, d + timedelta(days=6)),
+        format_func=_week_label,
     )
     selected_end = selected_start + timedelta(days=6)
 
@@ -273,6 +351,7 @@ def main() -> None:
     row = history.loc[
         history["target_week_start_date"].dt.date == selected_start
     ].iloc[-1]
+    is_live = str(row.get("source", "")) == "live"
 
     # CDA / lag week shown in sketch is 2 weeks before prediction week start
     cda_start = selected_start - timedelta(days=14)
@@ -291,7 +370,7 @@ def main() -> None:
     pred_attendees = cda_attendance * (1.0 + pred_pct / 100.0)
     delta_label = f"{pred_pct:+.1f}%"
 
-    st.subheader("Next week prediction")
+    st.subheader("Next week prediction" + (" (live)" if is_live else ""))
     m1, m2 = st.columns(2)
     with m1:
         st.metric(
@@ -306,10 +385,20 @@ def main() -> None:
             delta=f"{pred_attendees - cda_attendance:+,.0f}",
         )
 
+    actual_pct = row.get(TARGET_COL)
+    if pd.notna(actual_pct):
+        st.caption(
+            f"Actual % change (from later bulletin): **{float(actual_pct):+.2f}%** · "
+            f"error vs model: **{pred_pct - float(actual_pct):+.2f} pp**"
+        )
+    elif is_live:
+        st.caption("Live week — actual URTI for this target Sun–Sat is not published yet.")
+
     issue = pd.Timestamp(row["forecast_issue_date"]).date()
     st.caption(
         f"Forecast issue (Thu): **{fmt_day(issue)}** · "
         f"Model: **{production_model}** · Target: `{registry['target']}`"
+        + (" · source: **live forecast-input**" if is_live else "")
     )
 
     with st.expander("Model validation / test metrics"):

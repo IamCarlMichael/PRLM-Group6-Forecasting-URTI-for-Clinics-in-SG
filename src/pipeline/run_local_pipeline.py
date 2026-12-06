@@ -41,7 +41,7 @@ except Exception:
     pass
 
 
-def run(cmd: list[str], env: dict | None = None) -> None:
+def run(cmd: list[str], env: dict | None = None, *, check: bool = True) -> int:
     print(f"\n==> {' '.join(cmd)}", flush=True)
     merged = os.environ.copy()
     if env:
@@ -49,14 +49,20 @@ def run(cmd: list[str], env: dict | None = None) -> None:
     merged["PYTHONPATH"] = f"{SRC}:{ROOT}" + (
         f":{merged['PYTHONPATH']}" if merged.get("PYTHONPATH") else ""
     )
-    subprocess.run(cmd, cwd=ROOT, env=merged, check=True)
+    completed = subprocess.run(cmd, cwd=ROOT, env=merged, check=False)
+    if check and completed.returncode != 0:
+        raise subprocess.CalledProcessError(
+            completed.returncode, completed.args
+        )
+    return int(completed.returncode)
 
 
 def stage_collect() -> None:
     """Pull weather/air quality (if API key), then automate URTI from CDA PDFs.
 
     Weather may be skipped when DATA_GOV_SG_API_KEY is missing so URTI sync
-    still works from the Streamlit Update button.
+    still works from the Streamlit Update button. Weather API failures do not
+    block URTI bulletin sync.
     """
     bootstrap_days = os.environ.get("COLLECT_BOOTSTRAP_DAYS", "14")
     api_key = (os.environ.get("DATA_GOV_SG_API_KEY") or "").strip()
@@ -65,6 +71,7 @@ def stage_collect() -> None:
         "true",
         "yes",
     )
+    weather_ok = True
     if skip_weather or not api_key or api_key in {"replace_me", "your_key_here"}:
         print(
             "Skipping weather/air-quality collect "
@@ -72,14 +79,22 @@ def stage_collect() -> None:
             flush=True,
         )
     else:
-        run(
+        weather_rc = run(
             [
                 sys.executable,
                 str(SRC / "incremental_weather_air_quality.py"),
                 "--bootstrap-days",
                 str(bootstrap_days),
-            ]
+            ],
+            check=False,
         )
+        if weather_rc != 0:
+            weather_ok = False
+            print(
+                "WARNING: weather/air-quality collect failed; "
+                "continuing with URTI bulletin sync.",
+                flush=True,
+            )
     # Latest bulletins only by default; set URTI_MAX_WEEKS=0 for full year backfill.
     max_weeks = os.environ.get("URTI_MAX_WEEKS", "8")
     urti_cmd = [sys.executable, str(SRC / "fetch_urti_bulletin.py")]
@@ -88,6 +103,31 @@ def stage_collect() -> None:
     if os.environ.get("URTI_REFRESH", "").lower() in ("1", "true", "yes"):
         urti_cmd.append("--refresh")
     run(urti_cmd)
+    # Refresh live Thursday forecast-input rows so Streamlit can show weeks
+    # beyond the frozen train/val/test split (uses latest URTI + env on disk).
+    live_rc = run(
+        [
+            sys.executable,
+            str(SRC / "prepare_weekly_forecast_input.py"),
+            "--sync-recent",
+            "--max-issues",
+            os.environ.get("LIVE_FORECAST_MAX_ISSUES", "8"),
+        ],
+        check=False,
+    )
+    if live_rc != 0:
+        print(
+            "WARNING: live forecast-input sync did not save new rows "
+            "(missing holidays CSV, URTI lag, or weather days 1–3).",
+            flush=True,
+        )
+    if not weather_ok:
+        # URTI succeeded; surface weather failure without aborting URTI.
+        print(
+            "Collect finished with weather/air-quality errors "
+            "(URTI sync completed).",
+            flush=True,
+        )
 
 
 def stage_features() -> None:
