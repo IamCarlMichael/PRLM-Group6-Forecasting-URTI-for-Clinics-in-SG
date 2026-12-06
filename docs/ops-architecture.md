@@ -53,8 +53,10 @@ flowchart TD
 ```
 
 **Important:** Step 4 rebuilds the historical training table. Step 5 prepares a
-live/next-week forecast row. Weather update (1–2) and URTI entry (3) are
-independent; run 4 and/or 5 only when the inputs you need are present.
+live/next-week forecast row (`--sync-recent` refreshes several Thursday cycles).
+Weather update (1–2) and URTI bulletin sync (3) are independent; run 4 and/or 5
+only when the inputs you need are present. Manual URTI insert via
+`urti_weekly_store.py` is optional fallback only.
 
 ### Collector / builder inventory
 
