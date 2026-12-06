@@ -117,13 +117,31 @@ def load_history() -> pd.DataFrame:
             merged["source"] = name
             frames.append(merged)
 
-    frames.extend(_load_live_forecast_frames())
-    if not frames:
+    split_history = (
+        pd.concat(frames, ignore_index=True, sort=False)
+        if frames
+        else pd.DataFrame()
+    )
+    split_targets: set[date] = set()
+    if not split_history.empty:
+        split_targets = set(split_history["target_week_start_date"].dt.date.tolist())
+
+    # Only keep forecast-input rows for weeks NOT already in train/val/test.
+    # Otherwise every synced Thursday overwrites history and all labels become "live".
+    live_frames = []
+    for live_df in _load_live_forecast_frames():
+        mask = ~live_df["target_week_start_date"].dt.date.isin(split_targets)
+        filtered = live_df.loc[mask].copy()
+        if not filtered.empty:
+            live_frames.append(filtered)
+
+    all_frames = ([split_history] if not split_history.empty else []) + live_frames
+    if not all_frames:
         return pd.DataFrame()
 
     history = (
-        pd.concat(frames, ignore_index=True, sort=False)
-        .drop_duplicates(subset=ID_COLS, keep="last")
+        pd.concat(all_frames, ignore_index=True, sort=False)
+        .drop_duplicates(subset=ID_COLS, keep="first")
         .sort_values("target_week_start_date")
         .reset_index(drop=True)
     )
@@ -313,21 +331,22 @@ def main() -> None:
     else:
         st.caption("No `urti_weekly.csv` yet — click **Update** to sync CDA bulletins.")
 
-    # Latest prediction week first (descending). Live rows come from forecast-inputs/.
+    # Latest prediction week first. "· live" = forward week only (no actual URTI yet).
     week_meta = (
         history.assign(_start=history["target_week_start_date"].dt.date)
         .sort_values(["_start", "forecast_issue_date"])
         .drop_duplicates(subset=["_start"], keep="last")
     )
-    week_options = sorted(week_meta["_start"].tolist(), reverse=True)
-    source_by_week = {
-        row["_start"]: str(row.get("source", "split"))
-        for _, row in week_meta.iterrows()
-    }
+    week_options = sorted(week_meta["_start"].unique().tolist(), reverse=True)
+    row_by_week = {row["_start"]: row for _, row in week_meta.iterrows()}
 
     def _week_label(d: date) -> str:
-        tag = source_by_week.get(d, "")
-        suffix = " · live" if tag == "live" else ""
+        row = row_by_week.get(d)
+        suffix = ""
+        if row is not None and str(row.get("source", "")) == "live":
+            # Only the true forward forecast(s) — not catch-up weeks that already have actuals.
+            if pd.isna(row.get(TARGET_COL)):
+                suffix = " · live"
         return f"{fmt_range(d, d + timedelta(days=6))}{suffix}"
 
     selected_start = st.selectbox(
@@ -351,7 +370,7 @@ def main() -> None:
     row = history.loc[
         history["target_week_start_date"].dt.date == selected_start
     ].iloc[-1]
-    is_live = str(row.get("source", "")) == "live"
+    is_live = str(row.get("source", "")) == "live" and pd.isna(row.get(TARGET_COL))
 
     # CDA / lag week shown in sketch is 2 weeks before prediction week start
     cda_start = selected_start - timedelta(days=14)
