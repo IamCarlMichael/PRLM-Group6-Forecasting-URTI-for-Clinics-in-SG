@@ -5,11 +5,11 @@ Interactive HTML version: [architecture.html](./architecture.html)
 ```mermaid
 flowchart TD
   t_env[Trigger environmental update]
-  t_urti[Enter weekly URTI attendance]
+  t_urti[Fetch CDA URTI bulletin PDFs<br/>optional manual CLI]
 
   s_aq[incremental_weather_air_quality.py<br/>PM2.5 PSI hourly]
   s_wx[incremental_weather_air_quality.py<br/>five weather sets]
-  s_urti[urti_weekly_store.py<br/>validate and save]
+  s_urti[fetch_urti_bulletin.py<br/>+ urti_weekly_store.py]
 
   d_aq_h[raw/air-quality<br/>hourly PM2.5 PSI CSVs]
   d_miss[raw/missing_data.csv]

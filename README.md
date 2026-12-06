@@ -11,7 +11,7 @@ Current focus: **local Docker** with API collection → ingestion → model sele
 
 ## Data collection → cleaning → features
 
-Full sequence (weather/air **daily** API; URTI **weekly** manual): see [`docs/ops-architecture.md`](docs/ops-architecture.md).
+Full sequence (weather/air **daily** API; URTI **weekly automated** from CDA PDFs, optional manual fallback): see [`docs/ops-architecture.md`](docs/ops-architecture.md).
 
 | Step | Script | Role |
 |------|--------|------|
@@ -19,18 +19,22 @@ Full sequence (weather/air **daily** API; URTI **weekly** manual): see [`docs/op
 | 2 | `aggregate_air_quality_daily.py` | Hourly → daily (runs inside step 1) |
 | 3 | `fetch_urti_bulletin.py` | **Automated** CDA weekly PDF scrape → `urti_weekly.csv` |
 | 4 | `create_weekly_master_from_raw.py` | Historical labelled weekly master |
-| 5 | `prepare_weekly_forecast_input.py` | Thursday forecast feature row |
+| 5 | `prepare_weekly_forecast_input.py` | Thursday forecast feature row (+ `--sync-recent` for live weeks) |
 
-Helpers: `fetch_pm25.py`, `fetch_psi.py`, `weather_downloader.py`, `urti_weekly_store.py` (CSV validate/upsert), `create_master_features_daily.py`, `weekly_phv2_create_master_features.py`.
+Helpers: `fetch_pm25.py`, `fetch_psi.py`, `weather_downloader.py`, `urti_weekly_store.py` (CSV validate / **optional manual** insert), `create_master_features_daily.py`, `weekly_phv2_create_master_features.py`.
 
-URTI collect is included in `--stage collect` / the scheduler.
+URTI collect is included in `--stage collect` / Streamlit **Update** / the scheduler.
 
 ```bash
-# latest 8 weeks (default)
+# latest 8 weeks (default) — preferred path
 PYTHONPATH=src python3 src/fetch_urti_bulletin.py
 
 # full index backfill (all listed weeks)
 PYTHONPATH=src python3 src/fetch_urti_bulletin.py --max-weeks 0
+
+# optional manual insert if a PDF cannot be scraped (week_start must be Sunday)
+PYTHONPATH=src python3 src/urti_weekly_store.py \
+  --year 2026 --epi-week 47 --week-start 2026-11-22 --attendance 2646
 ```
 
 Optional env: `URTI_MAX_WEEKS` (default 8; `0`/`all` = all), `URTI_REFRESH=1` to re-parse known weeks.  
