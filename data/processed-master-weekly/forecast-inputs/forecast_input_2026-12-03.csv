@@ -1,2 +1,2 @@
 forecast_issue_date,target_week_start_date,urti_lag_1w_avg,urti_prev_4w_mean,target_week_public_holiday_count,target_week_has_long_weekend,pm25_sg_mean_ug_m3_days_1_to_3,psi_sg_mean_days_1_to_3,air_temperature_mean_c_days_1_to_3,rainfall_mean_station_total_mm_days_1_to_3,relative_humidity_mean_percent_days_1_to_3,wind_speed_mean_knots_days_1_to_3,wind_direction_sin_mean_days_1_to_3,wind_direction_cos_mean_days_1_to_3
-2026-12-03,2026-12-06,2646,2712.5,0,0,9.91933,41.25,28.08267,15.10133,85.83467,3.18767,0.05882,0.99785
+2026-12-03,2026-12-06,2646,2712.5,0,0,10.09433,43.15567,27.85467,17.50467,86.19767,3.152,-0.12987,0.38162
