@@ -136,7 +136,7 @@ jobs:
             export DATA_GOV_SG_API_KEY=$DATA_GOV_SG_API_KEY
 
             docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml --profile monitor --profile pipeline --profile collect --profile train --profile train-models --profile retrain --profile scheduler up -d app streamlit prometheus cadvisor grafana
+            docker compose -f docker-compose.prod.yml --profile monitor --profile pipeline --profile collect --profile train --profile train-models --profile retrain --profile scheduler up -d app streamlit prometheus cadvisor grafana evidently
             docker image prune -f
         env:
           DATA_GOV_SG_API_KEY: ${{ secrets.DATA_GOV_SG_API_KEY }}
