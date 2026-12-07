@@ -172,6 +172,40 @@ def latest_urti_bulletin() -> dict | None:
     }
 
 
+def data_coverage_caption() -> str:
+    """Short on-disk coverage line for URTI / weather / holidays (for demo UI)."""
+    parts: list[str] = []
+    urti = latest_urti_bulletin()
+    if urti is not None:
+        parts.append(
+            f"URTI → {fmt_day(urti['week_end'])} "
+            f"(W{urti['epi_week']:02d})"
+        )
+    weather_path = ROOT / "data" / "raw" / "weather" / "air_temperature_daily_singapore.csv"
+    if weather_path.exists():
+        try:
+            w = pd.read_csv(weather_path, parse_dates=["date"])
+            if not w.empty:
+                parts.append(
+                    f"Weather/AQ → {fmt_day(pd.Timestamp(w['date'].max()).date())}"
+                )
+        except Exception:  # noqa: BLE001
+            pass
+    holiday_path = (
+        ROOT / "data" / "raw" / "public-holidays" / "SingaporePublicHolidaysconsolidated.csv"
+    )
+    if holiday_path.exists():
+        try:
+            h = pd.read_csv(holiday_path)
+            hdates = pd.to_datetime(h["date"], format="mixed", dayfirst=True)
+            parts.append(
+                f"Holidays → {int(hdates.max().year)} (yearly)"
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    return " · ".join(parts) if parts else "No raw coverage info found."
+
+
 def run_data_sync() -> tuple[bool, str]:
     """Same Update button: weather/air-quality (if API key) + CDA URTI bulletin sync."""
     import os
@@ -330,6 +364,10 @@ def main() -> None:
         )
     else:
         st.caption("No `urti_weekly.csv` yet — click **Update** to sync CDA bulletins.")
+
+    coverage = data_coverage_caption()
+    if coverage:
+        st.caption(f"Data on disk: {coverage}")
 
     # Latest prediction week first. "· live" = forward week only (no actual URTI yet).
     week_meta = (
