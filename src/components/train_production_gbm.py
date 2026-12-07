@@ -148,12 +148,16 @@ def main() -> None:
             "production_rows": int(len(full)),
             "trees_from_early_stopping": trees,
         },
-        "gbm_params": {**GBM_PARAMS, "trees_retained": trees},
+        # Params actually used to build the saved production pickle.
+        "gbm_params": dict(prod_params),
+        # Selection-stage search / early-stopping settings (not the saved model).
+        "selection_gbm_params": {**GBM_PARAMS, "trees_retained": trees},
         "models": {
             PRODUCTION_MODEL: {
                 "path": str(gbm_path.relative_to(ROOT)),
                 "type": "gbm_from_scratch",
                 "production": True,
+                "gbm_params": dict(prod_params),
                 # Honest hold-out metrics from the selection-stage model (before full refit).
                 "val": val_metrics,
                 "test": test_metrics,

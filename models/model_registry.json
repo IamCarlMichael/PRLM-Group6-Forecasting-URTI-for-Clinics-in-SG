@@ -19,7 +19,7 @@
     "forecast_issue_date",
     "target_week_start_date"
   ],
-  "trained_at_utc": "2026-12-07T13:45:52.626732+00:00",
+  "trained_at_utc": "2026-12-07T14:16:58.469990+00:00",
   "fit_protocol": {
     "selection": "train fit + validation early stopping",
     "production_refit": "train + validation + test",
@@ -27,6 +27,16 @@
     "trees_from_early_stopping": 22
   },
   "gbm_params": {
+    "n_estimators": 22,
+    "learning_rate": 0.1,
+    "max_depth": 4,
+    "min_samples_split": 6,
+    "min_samples_leaf": 3,
+    "subsample": 0.8,
+    "random_state": 42,
+    "early_stopping_rounds": null
+  },
+  "selection_gbm_params": {
     "n_estimators": 150,
     "learning_rate": 0.1,
     "max_depth": 4,
@@ -42,6 +52,16 @@
       "path": "models/gbm_pct_target.pkl",
       "type": "gbm_from_scratch",
       "production": true,
+      "gbm_params": {
+        "n_estimators": 22,
+        "learning_rate": 0.1,
+        "max_depth": 4,
+        "min_samples_split": 6,
+        "min_samples_leaf": 3,
+        "subsample": 0.8,
+        "random_state": 42,
+        "early_stopping_rounds": null
+      },
       "val": {
         "RMSE": 5.652851032643933,
         "MAE": 4.774575674196116,
