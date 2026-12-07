@@ -19,8 +19,24 @@
     "forecast_issue_date",
     "target_week_start_date"
   ],
-  "trained_at_utc": "2026-12-05T10:32:57.871061+00:00",
+  "trained_at_utc": "2026-12-07T14:16:58.469990+00:00",
+  "fit_protocol": {
+    "selection": "train fit + validation early stopping",
+    "production_refit": "train + validation + test",
+    "production_rows": 154,
+    "trees_from_early_stopping": 22
+  },
   "gbm_params": {
+    "n_estimators": 22,
+    "learning_rate": 0.1,
+    "max_depth": 4,
+    "min_samples_split": 6,
+    "min_samples_leaf": 3,
+    "subsample": 0.8,
+    "random_state": 42,
+    "early_stopping_rounds": null
+  },
+  "selection_gbm_params": {
     "n_estimators": 150,
     "learning_rate": 0.1,
     "max_depth": 4,
@@ -36,6 +52,16 @@
       "path": "models/gbm_pct_target.pkl",
       "type": "gbm_from_scratch",
       "production": true,
+      "gbm_params": {
+        "n_estimators": 22,
+        "learning_rate": 0.1,
+        "max_depth": 4,
+        "min_samples_split": 6,
+        "min_samples_leaf": 3,
+        "subsample": 0.8,
+        "random_state": 42,
+        "early_stopping_rounds": null
+      },
       "val": {
         "RMSE": 5.652851032643933,
         "MAE": 4.774575674196116,
@@ -45,23 +71,24 @@
         "RMSE": 9.872057277418229,
         "MAE": 7.8247719717047355,
         "R2": -0.35735175129931185
-      }
+      },
+      "note": "val/test metrics are from the train-only selection model; the saved pickle is refit on train+val+test with the selected tree count."
     }
   },
   "reference_row": {
-    "forecast_issue_date": "2026-03-19 00:00:00",
-    "target_week_start_date": "2026-03-22 00:00:00",
-    "urti_lag_1w_avg": 2736.0,
-    "urti_prev_4w_mean": 2835.0,
-    "target_week_public_holiday_count": 1.0,
+    "forecast_issue_date": "2026-10-22 00:00:00",
+    "target_week_start_date": "2026-10-25 00:00:00",
+    "urti_lag_1w_avg": 3260.0,
+    "urti_prev_4w_mean": 2873.5,
+    "target_week_public_holiday_count": 0.0,
     "target_week_has_long_weekend": 0.0,
-    "pm25_sg_mean_ug_m3_days_1_to_3": 14.48333,
-    "psi_sg_mean_days_1_to_3": 51.928,
-    "air_temperature_mean_c_days_1_to_3": 28.14467,
-    "rainfall_mean_station_total_mm_days_1_to_3": 3.156,
-    "relative_humidity_mean_percent_days_1_to_3": 77.675,
-    "wind_speed_mean_knots_days_1_to_3": 4.48733,
-    "wind_direction_sin_mean_days_1_to_3": 0.56151,
-    "wind_direction_cos_mean_days_1_to_3": 0.81815
+    "pm25_sg_mean_ug_m3_days_1_to_3": 57.586,
+    "psi_sg_mean_days_1_to_3": 104.878,
+    "air_temperature_mean_c_days_1_to_3": 29.302,
+    "rainfall_mean_station_total_mm_days_1_to_3": 1.05033,
+    "relative_humidity_mean_percent_days_1_to_3": 80.18167,
+    "wind_speed_mean_knots_days_1_to_3": 3.627,
+    "wind_direction_sin_mean_days_1_to_3": 0.84554,
+    "wind_direction_cos_mean_days_1_to_3": 0.2174
   }
 }

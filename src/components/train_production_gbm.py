@@ -2,6 +2,11 @@
 
 Production serves GBM only. Other families stay in notebooks/report comparisons.
 
+Protocol:
+  1) Fit on train with validation early stopping → select tree count / report val+test
+  2) Refit on train+validation+test with that fixed tree count (no early stopping)
+     and save that model as production (typical post-selection practice).
+
 Usage:
   python -m src.components.train_production_gbm
 """
@@ -101,33 +106,71 @@ def main() -> None:
 
     MODELS.mkdir(parents=True, exist_ok=True)
 
-    gbm = GradientBoostingRegressor(**GBM_PARAMS)
-    gbm.fit(X_tr, y_tr, X_val=X_va, y_val=y_va)
+    # --- Stage 1: selection model (train fit, val early stopping) ---
+    selection = GradientBoostingRegressor(**GBM_PARAMS)
+    selection.fit(X_tr, y_tr, X_val=X_va, y_val=y_va)
+    trees = int(
+        getattr(selection, "best_iteration_", len(getattr(selection, "trees_", [])))
+        or 0
+    )
+    if trees < 1:
+        trees = len(getattr(selection, "trees_", [])) or 1
+
+    val_metrics = metrics(y_va, selection.predict(X_va))
+    test_metrics = metrics(y_te, selection.predict(X_te))
+
+    # --- Stage 2: production refit on train + validation + test ---
+    full = pd.concat([train, val, test], ignore_index=True).sort_values(
+        "target_week_start_date"
+    )
+    X_full = full[FEATURE_COLS].to_numpy(float)
+    y_full = full[TARGET].to_numpy(float)
+    prod_params = {
+        **{k: v for k, v in GBM_PARAMS.items() if k != "early_stopping_rounds"},
+        "n_estimators": trees,
+        "early_stopping_rounds": None,
+    }
+    gbm = GradientBoostingRegressor(**prod_params)
+    gbm.fit(X_full, y_full)
     gbm_path = MODELS / "gbm_pct_target.pkl"
     with gbm_path.open("wb") as f:
         pickle.dump(gbm, f)
 
-    trees = int(getattr(gbm, "best_iteration_", len(getattr(gbm, "trees_", []))) or 0)
     registry = {
         "production_model": PRODUCTION_MODEL,
         "target": TARGET,
         "feature_cols": FEATURE_COLS,
         "id_cols": ID_COLS,
         "trained_at_utc": datetime.now(timezone.utc).isoformat(),
-        "gbm_params": {**GBM_PARAMS, "trees_retained": trees},
+        "fit_protocol": {
+            "selection": "train fit + validation early stopping",
+            "production_refit": "train + validation + test",
+            "production_rows": int(len(full)),
+            "trees_from_early_stopping": trees,
+        },
+        # Params actually used to build the saved production pickle.
+        "gbm_params": dict(prod_params),
+        # Selection-stage search / early-stopping settings (not the saved model).
+        "selection_gbm_params": {**GBM_PARAMS, "trees_retained": trees},
         "models": {
             PRODUCTION_MODEL: {
                 "path": str(gbm_path.relative_to(ROOT)),
                 "type": "gbm_from_scratch",
                 "production": True,
-                "val": metrics(y_va, gbm.predict(X_va)),
-                "test": metrics(y_te, gbm.predict(X_te)),
+                "gbm_params": dict(prod_params),
+                # Honest hold-out metrics from the selection-stage model (before full refit).
+                "val": val_metrics,
+                "test": test_metrics,
+                "note": (
+                    "val/test metrics are from the train-only selection model; "
+                    "the saved pickle is refit on train+val+test with the selected tree count."
+                ),
             }
         },
         "reference_row": {
-            col: float(train[col].iloc[-1])
+            col: float(full[col].iloc[-1])
             if col in FEATURE_COLS
-            else str(train[col].iloc[-1])
+            else str(full[col].iloc[-1])
             for col in ID_COLS + FEATURE_COLS
         },
     }
@@ -135,9 +178,10 @@ def main() -> None:
 
     print(json.dumps(registry["models"], indent=2))
     print(f"\nProduction model: {PRODUCTION_MODEL}")
+    print(f"Selection trees (early stopping): {trees}")
+    print(f"Production refit rows: {len(full)} (train+val+test)")
     print(f"Saved: {gbm_path}")
     print(f"Saved: {MODELS / 'model_registry.json'}")
-    print(f"Trees retained: {trees}")
 
 
 if __name__ == "__main__":

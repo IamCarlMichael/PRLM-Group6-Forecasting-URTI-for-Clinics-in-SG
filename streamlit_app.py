@@ -473,6 +473,15 @@ def main() -> None:
             }
         ).T
         st.dataframe(metrics_df.round(4), use_container_width=True)
+        st.caption(
+            "These validation and test metrics are from the selection-stage model "
+            "(train fit with validation early stopping). "
+            "The deployed model was subsequently refitted on all three splits "
+            "(train + validation + test)."
+        )
+        note = (registry.get("models") or {}).get(production_model, {}).get("note")
+        if note:
+            st.caption(note)
 
     with st.expander("Feature values used for this week"):
         st.dataframe(
